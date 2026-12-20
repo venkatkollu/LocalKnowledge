@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api import chat, documents, evaluations, graph, indexes, models, system
 from .config import APP_VERSION
@@ -49,11 +50,25 @@ app.add_middleware(
 for router_module in (system, models, documents, indexes, evaluations, graph, chat):
     app.include_router(router_module.router)
 
+class _SpaStaticFiles(StaticFiles):
+    """Serve built assets and fall back to index.html for client-side routes."""
+
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            full_path = scope.get("path", "")
+            is_route = "." not in Path(path).name and scope.get("method") in ("GET", "HEAD")
+            if exc.status_code == 404 and is_route and not full_path.startswith(("/api", "/docs", "/openapi")):
+                return await super().get_response("index.html", scope)
+            raise
+
+
 # Standalone installs serve the built React app from the same origin. API
 # routes above keep priority; development still uses Vite on port 5173.
 _FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if _FRONTEND_DIST.is_dir():
-    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")
+    app.mount("/", _SpaStaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")
 
 
 if __name__ == "__main__":
