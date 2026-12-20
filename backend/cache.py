@@ -26,6 +26,8 @@ def _cache_fingerprint(
     model: str | None = None,
     embedding: str | None = None,
     combined: bool = False,
+    conversation: str | None = None,
+    retrieval_mode: str = "auto",
 ) -> str:
     identity: dict[str, Any] = {
         "index_id": index_id,
@@ -33,6 +35,13 @@ def _cache_fingerprint(
         "intent": intent,
         "combined": combined,
     }
+    # A graph answer must never be served for a hybrid request (or vice versa).
+    if retrieval_mode and retrieval_mode != "auto":
+        identity["retrieval_mode"] = retrieval_mode
+    # Follow-ups are cached against the turn they continue, so the same words
+    # in a different conversation cannot reuse an unrelated answer.
+    if conversation:
+        identity["conversation"] = hashlib.sha256(conversation.encode()).hexdigest()
     if top_k is not None:
         identity["top_k"] = top_k
     if model:

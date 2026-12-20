@@ -4,11 +4,13 @@ import { VlyToolbar } from "./components/vly-toolbar-readonly.tsx";
 import React, { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router";
+import { ThemeProvider } from "next-themes";
 import "./index.css";
 
 // Lazy load route components for better code splitting
 const KnowledgeOS = lazy(() => import("./pages/KnowledgeOS.tsx"));
 const DocumentsPage = lazy(() => import("./pages/Documents.tsx"));
+const GraphPage = lazy(() => import("./pages/Graph.tsx"));
 const CollectionsPage = lazy(() => import("./pages/Collections.tsx"));
 const SyncQueuePage = lazy(() => import("./pages/SyncQueue.tsx"));
 const ActivityPage = lazy(() => import("./pages/Activity.tsx"));
@@ -117,12 +119,20 @@ createRoot(document.getElementById("root")!).render(
       <ToolbarErrorBoundary>
         <VlyToolbar />
       </ToolbarErrorBoundary>
-      <BrowserRouter>
+      <ThemeProvider
+        attribute="class"
+        defaultTheme="light"
+        enableSystem
+        storageKey="knowledgeos.theme"
+        disableTransitionOnChange
+      >
+        <BrowserRouter>
           <RouteSyncer />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<KnowledgeOS />} />
               <Route path="/documents" element={<DocumentsPage />} />
+              <Route path="/graph" element={<GraphPage />} />
               <Route path="/collections" element={<CollectionsPage />} />
               <Route path="/sync" element={<SyncQueuePage />} />
               <Route path="/activity" element={<ActivityPage />} />
@@ -139,8 +149,8 @@ createRoot(document.getElementById("root")!).render(
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
-          </Suspense>
-      </BrowserRouter>
+          </Suspense>        </BrowserRouter>
+      </ThemeProvider>
       <Toaster />
     </RootErrorBoundary>
   </StrictMode>,

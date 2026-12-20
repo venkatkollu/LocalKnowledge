@@ -29,6 +29,8 @@ interface ChatSessionsValue {
   openSession: (id: string) => void;
   saveSession: (turns: ChatTurn[]) => ChatSession;
   deleteSession: (id: string) => void;
+  /** Remove every stored conversation, including the active one. */
+  clearSessions: () => void;
 }
 
 const ChatSessionsContext = createContext<ChatSessionsValue | null>(null);
@@ -88,6 +90,12 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     setActiveId((current) => (current === id ? null : current));
   }, []);
 
+  const clearSessions = useCallback(() => {
+    setSessions([]);
+    setActiveId(null);
+    setNewChatNonce((value) => value + 1);
+  }, []);
+
   const value = useMemo<ChatSessionsValue>(
     () => ({
       sessions,
@@ -98,6 +106,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       openSession,
       saveSession,
       deleteSession,
+      clearSessions,
     }),
     [
       sessions,
@@ -108,6 +117,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       openSession,
       saveSession,
       deleteSession,
+      clearSessions,
     ],
   );
 

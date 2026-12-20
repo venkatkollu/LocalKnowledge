@@ -134,8 +134,8 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-family: var(--term-mono);
-    font-feature-settings: "liga" 0;
+    font-family: var(--font-ui);
+    font-feature-settings: "liga" 1;
   }
   button:not([disabled]),
   [role="button"]:not([disabled]) {
@@ -175,5 +175,263 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .term-caret { animation: none; }
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Application chrome
+ * Sans-serif interface text; monospace stays for data and identifiers.
+ * ------------------------------------------------------------------ */
+:root {
+  --font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-quick: 130ms;
+  --dur-soft: 220ms;
+  --dur-slow: 340ms;
+}
+
+/* Thin, unobtrusive scrollbars on long panes. */
+.kos-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.kos-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+.kos-scroll::-webkit-scrollbar-track { background: transparent; }
+.kos-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: var(--border);
+}
+.kos-scroll:hover::-webkit-scrollbar-thumb { background-color: var(--muted-foreground); }
+
+/* ------------------------------------------------------------------ *
+ * Answer prose
+ * Rendered markdown: even rhythm, no raw asterisks, comfortable measure.
+ * ------------------------------------------------------------------ */
+.answer-prose {
+  font-size: 0.9375rem;
+  line-height: 1.72;
+  letter-spacing: -0.003em;
+  overflow-wrap: anywhere;
+}
+.answer-prose > :first-child { margin-top: 0; }
+.answer-prose > :last-child { margin-bottom: 0; }
+.answer-prose p { margin: 0; }
+.answer-prose
+  :where(p, ul, ol, blockquote, .answer-code, .answer-table-wrap, table)
+  + :where(p, ul, ol, blockquote, .answer-code, .answer-table-wrap, table) {
+  margin-top: 0.9rem;
+}
+.answer-prose :where(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5rem 0 0.55rem;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+  line-height: 1.35;
+}
+.answer-prose h1 { font-size: 1.3rem; }
+.answer-prose h2 { font-size: 1.12rem; }
+.answer-prose h3 { font-size: 1rem; }
+.answer-prose :where(h4, h5, h6) { font-size: 0.9375rem; }
+.answer-prose :where(ul, ol) { margin: 0; padding-left: 1.15rem; }
+.answer-prose ul { list-style: disc; }
+.answer-prose ol { list-style: decimal; }
+.answer-prose li { padding-left: 0.15rem; }
+.answer-prose li + li { margin-top: 0.32rem; }
+.answer-prose li > p { margin: 0; }
+.answer-prose li::marker { color: var(--muted-foreground); }
+.answer-prose strong { font-weight: 620; }
+.answer-prose em { font-style: italic; }
+.answer-prose a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--term-info) 55%, transparent);
+  text-underline-offset: 2px;
+}
+.answer-prose a:hover { text-decoration-color: var(--term-info); }
+.answer-prose :not(pre) > code {
+  padding: 0.1em 0.36em;
+  border-radius: 0.35rem;
+  background: var(--muted);
+  font-family: var(--term-mono);
+  font-size: 0.86em;
+}
+.answer-prose blockquote {
+  margin: 0;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+}
+.answer-prose hr {
+  margin: 1.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.answer-prose .answer-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+.answer-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.answer-prose :where(th, td) {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.answer-prose th {
+  background: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.answer-prose tr:last-child td { border-bottom: 0; }
+.answer-prose .answer-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border);
+}
+.answer-prose .answer-citation {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.1em;
+  padding: 0 0.28em;
+  border-radius: 0.35rem;
+  background: color-mix(in oklab, var(--term-info) 12%, transparent);
+  color: var(--term-info);
+  font-family: var(--term-mono);
+  font-size: 0.74em;
+  line-height: 1.5;
+  vertical-align: 0.1em;
+  transition: background var(--dur-quick) var(--ease-soft);
+}
+button.answer-citation:hover { background: color-mix(in oklab, var(--term-info) 22%, transparent); }
+
+/* Code blocks -------------------------------------------------------- */
+.answer-code {
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--muted);
+  overflow: hidden;
+}
+.answer-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.3rem 0.55rem;
+  border-bottom: 1px solid var(--border);
+}
+.answer-code-lang {
+  font-family: var(--term-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.answer-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+  transition: color var(--dur-quick) var(--ease-soft),
+    background var(--dur-quick) var(--ease-soft);
+}
+.answer-code-copy:hover { background: var(--accent); color: var(--accent-foreground); }
+.answer-code-body {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  overflow-x: auto;
+  font-family: var(--term-mono);
+  font-size: 0.82rem;
+  line-height: 1.65;
+}
+.answer-code-plain code { font-family: inherit; }
+
+/* ------------------------------------------------------------------ *
+ * Motion
+ * Transform/opacity only, short durations, fully disabled on request.
+ * ------------------------------------------------------------------ */
+@keyframes kos-rise {
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes kos-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes kos-draw {
+  from { stroke-dashoffset: 720; }
+  to { stroke-dashoffset: 0; }
+}
+.kos-rise { animation: kos-rise var(--dur-slow) var(--ease-soft) both; }
+.kos-fade { animation: kos-fade var(--dur-soft) var(--ease-soft) both; }
+.kos-stagger > * { animation: kos-rise var(--dur-soft) var(--ease-soft) both; }
+.kos-stagger > *:nth-child(2) { animation-delay: 35ms; }
+.kos-stagger > *:nth-child(3) { animation-delay: 70ms; }
+.kos-stagger > *:nth-child(4) { animation-delay: 105ms; }
+.kos-stagger > *:nth-child(5) { animation-delay: 140ms; }
+.kos-stagger > *:nth-child(n + 6) { animation-delay: 175ms; }
+.graph-lines { stroke-linecap: round; }
+
+/* Lineage graph nodes and edges: quiet until focused. */
+.graph-node {
+  cursor: pointer;
+  transition: opacity var(--dur-soft) var(--ease-soft);
+}
+.graph-node .graph-node-surface {
+  transition: stroke var(--dur-quick) var(--ease-soft),
+    fill var(--dur-quick) var(--ease-soft);
+}
+.graph-node:hover .graph-node-surface {
+  stroke: var(--term-ok);
+}
+.graph-node:focus {
+  outline: none;
+}
+.graph-node:focus-visible .graph-node-surface {
+  stroke: var(--term-ok);
+  stroke-width: 2;
+}
+.graph-node[data-dim="true"] {
+  opacity: 0.32;
+}
+.graph-node[data-dim="true"]:hover {
+  opacity: 0.85;
+}
+.graph-edge {
+  transition: opacity var(--dur-soft) var(--ease-soft),
+    stroke var(--dur-quick) var(--ease-soft);
+}
+.graph-edge[data-dim="true"] {
+  opacity: 0.22;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-node,
+  .graph-node .graph-node-surface,
+  .graph-edge {
+    transition: none;
+  }
+}
+.graph-line {
+  stroke-dasharray: 720;
+  animation: kos-draw 1.5s var(--ease-soft) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kos-rise,
+  .kos-fade,
+  .kos-stagger > *,
+  .graph-line {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 }

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sqlite3
 import statistics
 import uuid
@@ -124,27 +125,34 @@ def index_action(index_id: str, action: str, p: Principal) -> dict[str, Any]:
                     (index_id, p.workspace_id),
                 ).fetchall()
 
-        # 2. Compute embeddings with no lock held.
+        # 2. Compute embeddings with no lock held. Batched requests keep index
+        # builds fast; each returned vector is still validated individually.
         computed: list[tuple[str, list[float]]] = []
         dimensions: int | None = None
-        for missing_row in missing:
+        batch_size = max(1, int(os.getenv("KNOWLEDGEOS_EMBED_BATCH_SIZE", "32")))
+        missing_rows = list(missing)
+        for offset in range(0, len(missing_rows), batch_size):
+            batch = missing_rows[offset:offset + batch_size]
             try:
-                vector = providers.embed_text(embedding_row_dict, missing_row["text"])
+                vectors = providers.embed_texts(embedding_row_dict, [row["text"] for row in batch])
             except Exception as exc:
-                raise HTTPException(500, f"Embedding precompute failed for chunk {missing_row['chunk_id']}: {exc}") from exc
-            if dimensions is None:
-                dimensions = len(vector)
-            elif len(vector) != dimensions:
-                raise HTTPException(
-                    500,
-                    f"Embedding provider returned inconsistent dimensions: {dimensions} and {len(vector)}",
-                )
-            if expected_dimensions is not None and len(vector) != expected_dimensions:
-                raise HTTPException(
-                    500,
-                    f"Embedding provider returned {len(vector)} dimensions but index {index_id} uses {expected_dimensions}",
-                )
-            computed.append((missing_row["chunk_id"], vector))
+                raise HTTPException(500, f"Embedding precompute failed: {exc}") from exc
+            if len(vectors) != len(batch):
+                raise HTTPException(500, "Embedding provider returned a partial batch")
+            for missing_row, vector in zip(batch, vectors):
+                if dimensions is None:
+                    dimensions = len(vector)
+                elif len(vector) != dimensions:
+                    raise HTTPException(
+                        500,
+                        f"Embedding provider returned inconsistent dimensions: {dimensions} and {len(vector)}",
+                    )
+                if expected_dimensions is not None and len(vector) != expected_dimensions:
+                    raise HTTPException(
+                        500,
+                        f"Embedding provider returned {len(vector)} dimensions but index {index_id} uses {expected_dimensions}",
+                    )
+                computed.append((missing_row["chunk_id"], vector))
 
         # 3. Materialize membership + vectors in one short transaction.
         with db() as connection:

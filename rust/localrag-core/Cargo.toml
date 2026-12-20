@@ -1,0 +1,23 @@
+[package]
+name = "localrag-core"
+version = "0.1.0"
+edition = "2021"
+description = "Fast vector and lexical scoring core for Local KnowledgeOS"
+license = "MIT"
+
+[lib]
+name = "localrag_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+serde_json = "1"
+
+[features]
+extension-module = ["pyo3/extension-module"]
+default = []
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

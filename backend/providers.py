@@ -250,5 +250,73 @@ def embed_text(row: sqlite3.Row | dict[str, Any] | None, text: str) -> list[floa
 
 
 
+def ollama_embed_texts(texts: list[str]) -> list[list[float]]:
+    """Embed a batch of texts in one Ollama /api/embed call.
+
+    Batching turns one HTTP round-trip per chunk into one per batch, which is
+    the largest saving during ingestion. Older Ollama builds without /api/embed
+    (or a rejected batch) fall back to per-text calls.
+    """
+    if not texts:
+        return []
+    ensure_ollama_available()
+    try:
+        response = ollama_post(
+            "/api/embed",
+            {"model": SETTINGS.ollama_embedding_model, "input": texts},
+            timeout=max(30.0, 15.0 * len(texts)),
+        )
+    except Exception:
+        # Older Ollama builds without /api/embed, or a rejected batch: fall
+        # back to one call per text (which also surfaces a real outage).
+        return [ollama_embed_text(text) for text in texts]
+    embeddings = response.get("embeddings") if isinstance(response, dict) else None
+    if (
+        isinstance(embeddings, list)
+        and len(embeddings) == len(texts)
+        and all(isinstance(vector, list) and vector for vector in embeddings)
+    ):
+        try:
+            return [[float(value) for value in vector] for vector in embeddings]
+        except (TypeError, ValueError):
+            pass
+    return [ollama_embed_text(text) for text in texts]
+
+
+def embed_texts(row: sqlite3.Row | dict[str, Any] | None, texts: list[str]) -> list[list[float]]:
+    """Embed many texts, batching whenever the provider supports it."""
+    if not texts:
+        return []
+    if row is None:
+        try:
+            return ollama_embed_texts(texts)
+        except RuntimeError:
+            if SETTINGS.allow_hash_embedding_fallback:
+                return [deterministic_vector(text) for text in texts]
+            raise
+    try:
+        payload = provider_request(
+            row,
+            "/embeddings",
+            {"model": row["model"], "input": texts},
+            timeout=max(20.0, 10.0 * len(texts)),
+        )
+        data = payload.get("data") or []
+        if len(data) == len(texts):
+            ordered = sorted(data, key=lambda item: int(item.get("index", 0)))
+            result = []
+            for item in ordered:
+                vector = item.get("embedding") or []
+                if not vector:
+                    raise RuntimeError("empty embedding")
+                result.append([float(value) for value in vector])
+            if len(result) == len(texts):
+                return result
+    except Exception:
+        pass
+    # Provider rejected batching or returned a partial list: embed one by one.
+    return [embed_text(row, text) for text in texts]
+
+
 def provider_public(row: sqlite3.Row) -> dict[str, Any]:
     return {"id": row["id"], "name": row["name"], "kind": row["kind"], "base_url": row["base_url"], "model": row["model"], "role": row["role"], "enabled": bool(row["enabled"]), "created_at": row["created_at"], "updated_at": row["updated_at"], "has_api_key": True}

@@ -48,6 +48,10 @@
 
 - **Local document ingestion** for Markdown, text, PDF, Word, Excel, PowerPoint, CSV, source code, JSON, YAML, SQL, HTML, CSS, XML, logs, images (OCR), local folders, and shallow HTTPS Git clones. Scanned PDF pages fall back to OCR when tesseract and poppler are installed. <br><img src="docs/screenshots/doc-ingestion.png" width="200" alt="Document ingestion interface">
 - **Hybrid retrieval** combining SQLite FTS5/BM25, dense cosine similarity, reciprocal-rank fusion, and a local reranking heuristic. Retrieval is scoped to the active index and to document/filename/extension filters before scoring.
+- **Graph RAG and selectable retrieval modes.** Ingestion extracts entities (models, acronyms, techniques, topics) and co-occurrence relations into local SQLite tables. Each question can use `auto`, `hybrid`, `graph`, or `hybrid_graph`; the UI has a retrieval-mode selector next to the prompt. Graph-only queries skip the embedding call entirely.
+- **Fast document reading.** PDF text comes from PyMuPDF instead of per-page pypdf parsing; scanned pages render once and OCR in parallel with Tesseract, or with RapidOCR (bundled PP-OCRv6 small ONNX models) when Tesseract is absent. Measured on this repo: 3-page scanned PDF 46.36s → 3.2s; 17-page text PDF 1.16s → 0.15s.
+- **Rust compute core.** A small PyO3 extension (`rust/localrag-core`) decodes embeddings and computes cosine similarity and token overlap in Rust. On the 1,793-chunk workspace, hybrid retrieval fell from 377ms to 81ms (4.7x); NumPy/regex fallbacks keep the app working without Rust.
+- **Batched embeddings.** Ingestion and index builds embed up to 32 chunks per provider request instead of one request per chunk (with automatic per-text fallback for older servers).
 - **Grounded streaming answers** with citations, evidence-quality metadata, trace IDs, and thumbs-up/down feedback. Answers are split into claims and verified against their citations; citations are marked verified or unverified.
 - **Prompt-injection guard** that redacts instruction-like markers from retrieved evidence and wraps it in `<evidence>` delimiters before the provider request.
 - **Inspectable chunking** with configurable chunk size and overlap, typed chunks (text, heading, table, figure, list, code, equation), page numbers, section titles, character offsets, line ranges, token counts, SHA-256 deduplication, and version history. <br><img src="docs/screenshots/docs-chunks.png" width="300" alt="Document chunks interface">
@@ -59,6 +63,25 @@
 - **Conversation history** for follow-up questions. The client sends the last few turns and the backend resolves anaphora ("explain that in simple terms", "why?") against the previous grounded answer instead of searching the follow-up as a standalone query.
 - **Workspace isolation** on every persistent row, optional bearer authentication, encrypted provider keys, and a Docker Compose deployment.
 - **Document ingestion UI** <br><img src="docs/screenshots/doc-ingestion.png" width="200" alt="Document ingestion interface">
+
+## 🧠 Hybrid + Graph RAG modes
+
+| Mode | What it does |
+| --- | --- |
+| `auto` (default) | Hybrid FTS5/dense search; adds entity-graph candidates when question entities match the workspace graph |
+| `hybrid` | Keyword BM25 + dense vectors + RRF only |
+| `graph` | Entity matching → one-hop relation expansion → entity-linked chunks; no embedding call |
+| `hybrid_graph` | Both retrievers run and are fused by reciprocal rank and blended rerank scores |
+
+The entity graph is built automatically during ingestion, deleted with its document, and backfilled once at startup for existing workspaces. Rebuild it on demand with `POST /api/graphrag/rebuild`; inspect counts and top entities with `GET /api/graphrag/stats`. Cache keys include the retrieval mode, so answers from different modes never mix.
+
+## ⚡ Fast OCR and PDF reading
+
+PDFs are read with PyMuPDF; pages with fewer than `KNOWLEDGEOS_OCR_MIN_CHARS` non-space characters are rendered once at `KNOWLEDGEOS_OCR_DPI` (default 150) and OCR'd in parallel (`KNOWLEDGEOS_OCR_WORKERS`, default up to 4). Engine order for `KNOWLEDGEOS_OCR_ENGINE=auto` is Tesseract (fastest measured CPU path) → RapidOCR (PP-OCRv6 small models, pip-installed, no system binary, works on Windows) → none. Set `KNOWLEDGEOS_OCR_ENGINE=tesseract|rapidocr|none` to force one. Images use the same engines.
+
+## 🦀 Rust core
+
+`rust/localrag-core` is a PyO3 extension (abi3, Python ≥ 3.9) exporting `cosine_json` and `lexical_overlap`. `backend/fastcore.py` imports it as `localrag_core` and falls back to NumPy or pure Python when it is not installed. The Linux and Windows installers build it automatically when Cargo is present. Standalone installs serve the built UI from FastAPI on the same port as the API.
 
 ## 🕸️ Catalog graph
 
@@ -168,6 +191,24 @@ Candidate revisions are evaluated before activation. The active revision remains
 - [License](#-license)
 
 ## 📦 Installation
+
+### One-command install (Linux / Windows)
+
+Linux (Python 3.11+, Node.js 20+; optional Cargo for the Rust core, Ollama for embeddings):
+
+```bash
+./install.sh
+localrag            # starts API + built UI on http://127.0.0.1:8000
+```
+
+Windows (PowerShell 5+; optional Rust from rustup.rs, Node.js 20+):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+localrag            # or the Start Menu shortcut "Local KnowledgeOS"
+```
+
+The installers create `.venv`, install `backend/requirements.txt`, build and install the Rust core when Cargo is available, build `frontend/dist`, and add a launcher (`~/.local/bin/localrag` + applications entry on Linux, `%USERPROFILE%\bin\localrag.cmd` + Start Menu shortcut on Windows). Use `--no-rust` / `-NoRust` to skip the Rust build. On Windows, OCR uses RapidOCR with no extra binary; install Ollama from ollama.com for local embeddings.
 
 ### Docker Compose (recommended)
 
@@ -293,6 +334,12 @@ SQLite runs in WAL mode and stores metadata, jobs, chunks, FTS5 records, vectors
 | `KNOWLEDGEOS_MAX_UPLOAD_BYTES` | `536870912` | Single-upload size limit |
 | `KNOWLEDGEOS_MAX_EXTRACTED_BYTES` | `67108864` | Bytes read from a document before chunking |
 | `KNOWLEDGEOS_DENSE_SCAN_LIMIT` | `50000` | Max chunks scanned for cosine similarity |
+| `KNOWLEDGEOS_EMBED_BATCH_SIZE` | `32` | Chunks per embedding request during ingestion/index builds |
+| `KNOWLEDGEOS_OCR_ENGINE` | `auto` | `auto`, `tesseract`, `rapidocr`, or `none` |
+| `KNOWLEDGEOS_OCR_DPI` | `150` | Render DPI for OCR of scanned PDF pages |
+| `KNOWLEDGEOS_OCR_WORKERS` | CPU count (max 4) | Parallel Tesseract workers |
+| `KNOWLEDGEOS_OCR_MIN_CHARS` | `16` | Pages with fewer non-space chars are OCR'd |
+| `KNOWLEDGEOS_OCR_LANG` | `eng` | Tesseract language(s) |
 | `VITE_KNOWLEDGEOS_API_URL` | empty | Optional frontend API origin |
 | `GET /v1/models` | — | OpenAI-compatible model list (returns configured generation model) |
 
@@ -305,11 +352,17 @@ See [`.env.example`](./.env.example) and [`.env.docker.example`](./.env.docker.e
 ```text
 .
 ├── backend/
-│   ├── main.py                 # Thin FastAPI app assembler
+│   ├── main.py                 # Thin FastAPI app assembler (+ built UI static mount)
 │   ├── api/                    # Resource routers (chat, documents, graph, indexes, models, evaluations, system)
+│   ├── graphrag.py             # Entity extraction, graph storage, Graph RAG retrieval + fusion
+│   ├── fastcore.py             # Rust core loader with NumPy/Python fallbacks
+│   ├── ocr.py                  # Tesseract / RapidOCR adapters
 │   ├── config.py, db.py, …     # Domain modules (see backend/ARCHITECTURE.md)
 │   ├── requirements.txt        # Python dependencies
 │   └── run.sh                  # Backend launcher
+├── rust/localrag-core/         # PyO3 compute core (cosine + lexical scoring)
+├── install.sh                  # Linux installer + launcher
+├── install.ps1                 # Windows installer + launcher/shortcut
 ├── frontend/
 │   ├── src/
 │   │   ├── api/                    # Typed API clients and domain types

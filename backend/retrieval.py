@@ -1,13 +1,13 @@
 """Hybrid lexical/dense retrieval over the workspace chunk catalog."""
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 from datetime import datetime
 from typing import Any
 
-from .utils import cosine, fts_query, query_terms
+from .fastcore import cosine_json, lexical_overlap
+from .utils import fts_query, query_terms
 
 
 def _epoch_ms(value: Any) -> int | None:
@@ -141,11 +141,16 @@ def retrieve(
     except sqlite3.OperationalError:
         lexical_rows = []
 
+    # Dense pass. Only ids and embeddings are read for the scan; full rows and
+    # text are fetched later for the top-scoring subset. Scoring and JSON
+    # decoding run in the Rust core (or NumPy fallback), never in a Python
+    # loop over every chunk.
     dense_rows: list[sqlite3.Row] = []
-    if use_dense:
+    dense_scores: dict[str, float] = {}
+    if use_dense and embedding:
         dense_sql = (
-            "SELECT c.*, d.filename, d.path, d.version AS document_version, "
-            f"{dense_embedding} AS active_embedding_json "
+            "SELECT c.id AS id, "
+            f"{dense_embedding} AS embedding_json "
             "FROM chunks c JOIN documents d ON d.id=c.document_id"
             + dense_join
             + " WHERE c.workspace_id=? AND c.superseded=0 AND d.deleted_at IS NULL"
@@ -158,18 +163,51 @@ def retrieve(
             + scope_params
             + [int(os.getenv("KNOWLEDGEOS_DENSE_SCAN_LIMIT", "50000"))]
         )
-        dense_rows = connection.execute(dense_sql, dense_params).fetchall()
+        scored_rows = connection.execute(dense_sql, dense_params).fetchall()
+        if scored_rows:
+            scores = cosine_json(embedding, [row["embedding_json"] or "[]" for row in scored_rows])
+            dense_scores = {row["id"]: float(score) for row, score in zip(scored_rows, scores)}
+            dense_keep = max(40, top_k * 8)
+            top_dense_ids = [
+                chunk_id
+                for chunk_id, _score in sorted(
+                    dense_scores.items(), key=lambda item: item[1], reverse=True
+                )[:dense_keep]
+            ]
+            for offset in range(0, len(top_dense_ids), 400):
+                batch = top_dense_ids[offset:offset + 400]
+                mark = ",".join("?" * len(batch))
+                dense_rows.extend(
+                    connection.execute(
+                        "SELECT c.*, d.filename, d.path, d.version AS document_version "
+                        "FROM chunks c JOIN documents d ON d.id=c.document_id "
+                        f"WHERE c.id IN ({mark})",
+                        batch,
+                    ).fetchall()
+                )
 
-    by_id = {row["id"]: row for row in lexical_rows}
+    by_id: dict[str, sqlite3.Row] = {row["id"]: row for row in lexical_rows}
     for row in dense_rows:
         by_id.setdefault(row["id"], row)
     lexical_rank = {row["id"]: rank for rank, row in enumerate(lexical_rows, start=1)}
-    dense_scores = {row["id"]: cosine(embedding, json.loads(row["active_embedding_json"] or "[]")) for row in dense_rows}
-    dense_rank = {chunk_id: rank for rank, (chunk_id, _) in enumerate(sorted(dense_scores.items(), key=lambda item: item[1], reverse=True), start=1)}
+    dense_rank = {
+        chunk_id: rank
+        for rank, (chunk_id, _score) in enumerate(
+            sorted(dense_scores.items(), key=lambda item: item[1], reverse=True), start=1
+        )
+    }
+    terms = list(dict.fromkeys(query_terms(question)))
+    candidate_ids = list(by_id.keys())
+    overlaps = (
+        lexical_overlap(terms, [by_id[chunk_id]["text"] or "" for chunk_id in candidate_ids])
+        if terms
+        else [0.0] * len(candidate_ids)
+    )
+    lexical_scores = dict(zip(candidate_ids, overlaps))
+
     candidates: list[dict[str, Any]] = []
-    terms = set(query_terms(question))
     for chunk_id, row in by_id.items():
-        lexical = sum(1 for term in terms if term in row["text"].lower()) / max(1, len(terms))
+        lexical = lexical_scores.get(chunk_id, 0.0)
         dense = dense_scores.get(chunk_id, 0.0)
         bm25_position = lexical_rank.get(chunk_id)
         dense_position = dense_rank.get(chunk_id)
@@ -178,10 +216,26 @@ def retrieve(
         # strongest independent relevance signal. Gating on the fused score
         # alone rejects chunks that match every query term but score a lower
         # dense similarity (for example after a provider/embedding change).
-        candidates.append({"chunk_id": row["id"], "document_id": row["document_id"], "filename": row["filename"], "source": source, "cosine": dense, "bm25_rank": bm25_position, "lexical_score": lexical, "rrf_score": (1 / (60 + bm25_position) if bm25_position else 0) + (1 / (60 + dense_position) if dense_position else 0), "reranker_score": lexical * 0.55 + max(0, dense) * 0.45, "evidence_score": max(lexical, max(0.0, dense)), "excerpt": row["text"]})
+        candidates.append({
+            "chunk_id": row["id"], "document_id": row["document_id"], "filename": row["filename"],
+            "source": source, "cosine": dense, "bm25_rank": bm25_position,
+            "lexical_score": lexical,
+            "rrf_score": (1 / (60 + bm25_position) if bm25_position else 0) + (1 / (60 + dense_position) if dense_position else 0),
+            "reranker_score": lexical * 0.55 + max(0, dense) * 0.45,
+            "evidence_score": max(lexical, max(0.0, dense)), "excerpt": row["text"],
+        })
     candidates.sort(key=lambda value: (value["reranker_score"], value["rrf_score"]), reverse=True)
     citations = []
     for candidate in candidates[:top_k]:
         row = by_id[candidate["chunk_id"]]
-        citations.append({"chunk_id": row["id"], "document_id": row["document_id"], "filename": row["filename"], "path": row["path"], "line_start": row["line_start"], "line_end": row["line_end"], "version": row["document_version"], "excerpt": row["text"], "chunk_type": row["chunk_type"] or "text", "page_number": row["page_number"], "section": row["section"], "start_offset": row["start_offset"], "end_offset": row["end_offset"], "score": candidate["reranker_score"], "lexical_score": candidate["lexical_score"], "evidence_score": candidate["evidence_score"], "verification": "unverified"})
+        citations.append({
+            "chunk_id": row["id"], "document_id": row["document_id"], "filename": row["filename"],
+            "path": row["path"], "line_start": row["line_start"], "line_end": row["line_end"],
+            "version": row["document_version"], "excerpt": row["text"],
+            "chunk_type": row["chunk_type"] or "text", "page_number": row["page_number"],
+            "section": row["section"], "start_offset": row["start_offset"],
+            "end_offset": row["end_offset"], "score": candidate["reranker_score"],
+            "lexical_score": candidate["lexical_score"], "evidence_score": candidate["evidence_score"],
+            "verification": "unverified",
+        })
     return candidates[:top_k], citations

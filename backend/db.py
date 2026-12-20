@@ -118,6 +118,25 @@ CREATE TABLE IF NOT EXISTS routing_log (
 );
 CREATE INDEX IF NOT EXISTS idx_routing_log_workspace ON routing_log(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_routing_log_outcome ON routing_log(outcome);
+CREATE TABLE IF NOT EXISTS kg_entities (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'concept', mentions INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+  UNIQUE(workspace_id, norm)
+);
+CREATE INDEX IF NOT EXISTS idx_kg_entities_workspace ON kg_entities(workspace_id, mentions DESC);
+CREATE TABLE IF NOT EXISTS kg_chunk_entities (
+  workspace_id TEXT NOT NULL, chunk_id TEXT NOT NULL, entity_id TEXT NOT NULL, weight REAL NOT NULL DEFAULT 1.0,
+  PRIMARY KEY(chunk_id, entity_id)
+);
+CREATE INDEX IF NOT EXISTS idx_kg_chunk_entities_ws ON kg_chunk_entities(workspace_id, entity_id);
+CREATE INDEX IF NOT EXISTS idx_kg_chunk_entities_chunk ON kg_chunk_entities(chunk_id);
+CREATE TABLE IF NOT EXISTS kg_relations (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, src_id TEXT NOT NULL, dst_id TEXT NOT NULL,
+  kind TEXT NOT NULL, weight REAL NOT NULL DEFAULT 1.0, created_at INTEGER NOT NULL,
+  UNIQUE(workspace_id, src_id, dst_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_kg_relations_src ON kg_relations(workspace_id, src_id);
+CREATE INDEX IF NOT EXISTS idx_kg_relations_dst ON kg_relations(workspace_id, dst_id);
 """
 
 
@@ -278,6 +297,15 @@ def init_db() -> None:
         connection.execute("INSERT OR IGNORE INTO workspaces(id, name, created_at) VALUES (?, ?, ?)", ("default", "Default workspace", now_ms()))
         connection.commit()
         migrate_provider_keys(connection)
+
+        # Build the entity graph once for existing workspaces that predate
+        # Graph RAG. New ingests update the graph incrementally.
+        from .graphrag import ensure_graph_bootstrapped
+
+        for workspace_row in connection.execute(
+            "SELECT DISTINCT workspace_id FROM chunks WHERE superseded=0"
+        ).fetchall():
+            ensure_graph_bootstrapped(connection, workspace_row["workspace_id"])
     set_private_mode(SETTINGS.db_path, PRIVATE_FILE_MODE)
     for suffix in ("-wal", "-shm"):
         sidecar = Path(f"{SETTINGS.db_path}{suffix}")

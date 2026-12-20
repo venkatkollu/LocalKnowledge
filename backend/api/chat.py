@@ -30,10 +30,15 @@ async def chat_stream(payload: ChatRequest, request: FastAPIRequest, p: Principa
         try:
             response = await asyncio.to_thread(answer_question, p, payload)
             yield f"event: citations\ndata: {json_dumps({'citations': response['citations'], 'trace_id': response['trace_id']})}\n\n"
-            for token in re.findall(r"\S+\s*", response["answer"]):
+            # Emit a few words per SSE event. Every event causes a React
+            # re-render of the streaming markdown, so batching cuts UI work
+            # for long answers without a visible delay.
+            words = re.findall(r"\S+\s*", response["answer"])
+            for offset in range(0, len(words), 6):
                 if await request.is_disconnected():
                     return
-                yield f"event: token\ndata: {json_dumps({'text': token})}\n\n"
+                text = "".join(words[offset:offset + 6])
+                yield f"event: token\ndata: {json_dumps({'text': text})}\n\n"
                 await asyncio.sleep(0)
             yield f"event: done\ndata: {json_dumps(response)}\n\n"
         except Exception as exc:

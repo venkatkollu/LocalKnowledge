@@ -49,21 +49,53 @@ export interface RetrievalStage {
   ms?: number;
 }
 
+/** Retrieval strategy for a single question. */
+export type RetrievalMode = "auto" | "hybrid" | "graph" | "hybrid_graph";
+
 export interface RetrievalCandidate {
   chunkId: string;
   filename: string;
-  source: "dense" | "bm25" | "both";
+  source: "dense" | "bm25" | "both" | "graph";
   cosine?: number;
   bm25Rank?: number;
   rrfScore?: number;
   rerankerScore?: number;
+  graphScore?: number;
+  graphEntities?: string[];
   excerpt?: string;
+}
+
+export interface GraphEntity {
+  name: string;
+  kind: string;
+  mentions?: number;
+  weight?: number;
+  matched?: boolean;
+}
+
+export interface GraphRelation {
+  source: string;
+  target: string;
+  kind: string;
+  weight?: number;
+}
+
+export interface GraphRetrieval {
+  used: boolean;
+  seedCount: number;
+  entities: GraphEntity[];
+  relations: GraphRelation[];
 }
 
 export interface RetrievalTrace {
   stages: RetrievalStage[];
   candidates: RetrievalCandidate[];
   evidencePassed: boolean;
+  /** Mode that actually served the answer (auto may resolve to hybrid_graph). */
+  mode?: RetrievalMode;
+  modeRequested?: RetrievalMode;
+  graph?: GraphRetrieval;
+  denseUsed?: boolean;
 }
 
 export interface ChatResponse {
@@ -83,6 +115,8 @@ export interface ChatRequest {
   /** Optional retrieval overrides. */
   topK?: number;
   stream?: boolean;
+  /** Hybrid, Graph, or fused retrieval. */
+  retrievalMode?: RetrievalMode;
 }
 
 /* ------------------------------------------------------------------ *

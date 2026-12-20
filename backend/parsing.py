@@ -23,6 +23,7 @@ class ExtractedDocument:
     section_path: str = ""  # breadcrumb path: "H1 > H2 > H3"
     chunk_type: str = "text"  # text, heading, table, list, figure
     section_level: int | None = None  # 1-6 for headings
+    parser: str = ""  # parser/OCR identity recorded on the document row
 
 
 
@@ -66,31 +67,63 @@ def _decode_text_file(path: Path) -> str:
 
 
 def _ocr_image(path: Path) -> str:
-    """Optional OCR. Missing tesseract or OCR libraries yields no text."""
+    """OCR an image with the fastest available engine (see ocr.py)."""
+    from .ocr import ocr_file
+
+    return ocr_file(path)
+
+
+def _pdf_document_pymupdf(path: Path) -> ExtractedDocument:
+    """Fast PDF path: PyMuPDF text extraction plus parallel OCR of scanned pages."""
+    import pymupdf
+
+    from .ocr import ocr_dpi, ocr_engine, ocr_images, ocr_min_chars
+
+    document = pymupdf.open(str(path))
     try:
-        import pytesseract
-        from PIL import Image
+        pages_text = [page.get_text("text") or "" for page in document]
+        engine = ocr_engine()
+        scanned = []
+        if engine:
+            minimum = ocr_min_chars()
+            for number, text in enumerate(pages_text):
+                if len("".join(text.split())) < minimum:
+                    scanned.append(number)
+        parser = "pymupdf-v1"
+        if scanned:
+            dpi = ocr_dpi()
+            images: list[bytes] = []
+            for number in scanned:
+                pixmap = document[number].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+                images.append(pixmap.tobytes("png"))
+            for number, text in zip(scanned, ocr_images(images)):
+                pages_text[number] = text
+            parser = f"pymupdf+ocr:{engine}"
+        metadata = document.metadata or {}
+        page_count = document.page_count
+    finally:
+        document.close()
 
-        with Image.open(path) as image:
-            return (pytesseract.image_to_string(image) or "").strip()
-    except Exception:
-        return ""
+    builder = _TextBuilder()
+    for number, page_text in enumerate(pages_text, start=1):
+        builder.add(page_text, number)
+
+    def meta(key: str) -> str | None:
+        value = metadata.get(key) if hasattr(metadata, "get") else None
+        return str(value).strip() or None if value else None
+
+    return ExtractedDocument(
+        text=builder.text(),
+        pages=page_count,
+        title=meta("title"),
+        author=meta("author"),
+        page_spans=builder.spans,
+        parser=parser,
+    )
 
 
-
-def _ocr_pdf_page(path: Path, page_number: int) -> str:
-    try:
-        import pytesseract
-        from pdf2image import convert_from_path
-
-        images = convert_from_path(str(path), first_page=page_number, last_page=page_number)
-        return "\n".join((pytesseract.image_to_string(image) or "").strip() for image in images).strip()
-    except Exception:
-        return ""
-
-
-
-def _pdf_document(path: Path) -> ExtractedDocument:
+def _pdf_document_pypdf(path: Path) -> ExtractedDocument:
+    """Fallback when PyMuPDF is not installed."""
     try:
         from pypdf import PdfReader
 
@@ -103,8 +136,6 @@ def _pdf_document(path: Path) -> ExtractedDocument:
             page_text = page.extract_text() or ""
         except Exception:
             page_text = ""
-        if not page_text.strip():
-            page_text = _ocr_pdf_page(path, number)
         builder.add(page_text, number)
 
     metadata = reader.metadata or {}
@@ -119,7 +150,16 @@ def _pdf_document(path: Path) -> ExtractedDocument:
         title=meta("/Title"),
         author=meta("/Author"),
         page_spans=builder.spans,
+        parser="pypdf-v1",
     )
+
+
+def _pdf_document(path: Path) -> ExtractedDocument:
+    try:
+        return _pdf_document_pymupdf(path)
+    except Exception:
+        return _pdf_document_pypdf(path)
+
 
 
 
@@ -257,7 +297,13 @@ def _html_document(path: Path) -> ExtractedDocument:
 
 
 def _image_document(path: Path) -> ExtractedDocument:
-    return ExtractedDocument(text=_ocr_image(path))
+    from .ocr import ocr_engine
+
+    engine = ocr_engine()
+    return ExtractedDocument(
+        text=_ocr_image(path),
+        parser=f"ocr:{engine}" if engine else "image-v1",
+    )
 
 
 

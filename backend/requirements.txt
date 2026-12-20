@@ -2,11 +2,18 @@ fastapi>=0.115,<1
 uvicorn[standard]>=0.30,<1
 python-multipart>=0.0.9,<1
 cryptography>=43,<45
-pypdf>=5,<6
+pypdf>=5,<7
+# Fast PDF text extraction and page rendering (also used for OCR pages).
+pymupdf>=1.24,<3
+# Fast vector and lexical scoring fallback when the Rust core wheel is absent.
+numpy>=1.26,<3
 python-docx>=1.1,<2
 openpyxl>=3.1,<4
 python-pptx>=0.6,<2
-pillow>=10,<12
-# OCR support: pytesseract also needs the tesseract binary, and pdf2image needs poppler.
+pillow>=10,<14
+# OCR engines: RapidOCR ships PP-OCRv6 small ONNX models (works without a
+# system binary, including on Windows). Tesseract is used when its binary is
+# installed; install it with your package manager for the fastest CPU path.
+rapidocr>=3.0,<4
 pytesseract>=0.3.13,<1
 pdf2image>=1.17,<2

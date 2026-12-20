@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
-from .api import chat, documents, evaluations, indexes, models, system
+from .api import chat, documents, evaluations, graph, indexes, models, system
 from .config import APP_VERSION
 from .db import init_db
 from .runtime import EXECUTOR
@@ -44,8 +46,14 @@ app.add_middleware(
     expose_headers=["*"],
 )
 
-for router_module in (system, models, documents, indexes, evaluations, chat):
+for router_module in (system, models, documents, indexes, evaluations, graph, chat):
     app.include_router(router_module.router)
+
+# Standalone installs serve the built React app from the same origin. API
+# routes above keep priority; development still uses Vite on port 5173.
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if _FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")
 
 
 if __name__ == "__main__":

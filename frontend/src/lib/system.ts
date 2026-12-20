@@ -7,7 +7,7 @@ import {
   FileStack,
   Gauge,
   Layers,
-  MessagesSquare,
+  Network,
   RefreshCcw,
   Settings,
   SlidersHorizontal,
@@ -16,43 +16,45 @@ import {
 export interface NavItem {
   label: string;
   icon: LucideIcon;
-  /** Route for shipped sections; omitted while a section is still planned. */
-  to?: string;
-  /** Planned release, e.g. "v2". Omitted once the section ships. */
-  ships?: string;
+  to: string;
+  /** One-line description shown in the settings sheet. */
+  hint?: string;
 }
 
-export interface NavSection {
-  title: string;
-  items: NavItem[];
-}
+/** Everyday sections, kept in the sidebar under the chat history. */
+export const PRIMARY_NAV: NavItem[] = [
+  { label: "Documents", icon: FileStack, to: "/documents" },
+  { label: "Graph", icon: Network, to: "/graph" },
+  { label: "Collections", icon: Layers, to: "/collections" },
+  { label: "Sync queue", icon: RefreshCcw, to: "/sync" },
+];
 
-/** Navigation for the product interface. */
-export const NAV_SECTIONS: NavSection[] = [
+/** Measurement surfaces, merged into the settings sheet. */
+export const ANALYSIS_NAV: NavItem[] = [
   {
-    title: "Workspace",
-    items: [
-      { label: "Ask Knowledge", icon: MessagesSquare, to: "/" },
-      { label: "Documents", icon: FileStack, to: "/documents" },
-      { label: "Collections", icon: Layers, to: "/collections" },
-      { label: "Sync Queue", icon: RefreshCcw, to: "/sync" },
-    ],
+    label: "Activity",
+    icon: Activity,
+    to: "/activity",
+    hint: "Every sync, index and failure",
   },
   {
-    title: "Observability",
-    items: [
-      { label: "Activity", icon: Activity, to: "/activity" },
-      { label: "Performance", icon: Gauge, to: "/performance" },
-      { label: "Evaluations", icon: BarChart3, to: "/evaluations" },
-    ],
+    label: "Performance",
+    icon: Gauge,
+    to: "/performance",
+    hint: "Latency and pipeline stages",
   },
   {
-    title: "System",
-    items: [
-      { label: "Models", icon: SlidersHorizontal, to: "/models" },
-      { label: "Indexes", icon: Boxes, to: "/indexes" },
-      { label: "Settings", icon: Settings, to: "/settings" },
-      { label: "Storage", icon: Database, to: "/storage" },
-    ],
+    label: "Evaluations",
+    icon: BarChart3,
+    to: "/evaluations",
+    hint: "Answer outcomes per index",
   },
+];
+
+/** Configuration and storage surfaces, merged into the settings sheet. */
+export const SYSTEM_NAV: NavItem[] = [
+  { label: "Models", icon: SlidersHorizontal, to: "/models", hint: "Providers and embeddings" },
+  { label: "Indexes", icon: Boxes, to: "/indexes", hint: "Build, validate, roll back" },
+  { label: "Storage", icon: Database, to: "/storage", hint: "Disk, database, exports" },
+  { label: "Settings", icon: Settings, to: "/settings", hint: "Runtime configuration" },
 ];

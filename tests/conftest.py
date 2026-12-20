@@ -75,6 +75,11 @@ def deterministic_embeddings(monkeypatch):
 
     monkeypatch.setattr(providers, "embed_text", fake_embed)
     monkeypatch.setattr(providers, "ollama_embed_text", lambda text: fake_embed(None, text))
+    monkeypatch.setattr(
+        providers,
+        "embed_texts",
+        lambda row, texts: [fake_embed(row, text) for text in texts],
+    )
     monkeypatch.setattr(providers, "provider_request", fake_provider)
 
 

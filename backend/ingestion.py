@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 import uuid
 from pathlib import Path
@@ -13,6 +14,7 @@ from . import providers, runtime
 from .config import CHUNK_OVERLAP, CHUNK_SIZE, SETTINGS
 from .db import db
 from .documents import document_row, row_document
+from .graphrag import index_document_graph, remove_chunks_from_graph
 from .indexes import active_index, refresh_index_membership
 from .chunking import StructureAwareChunker
 from .parsing import extract_document
@@ -52,6 +54,14 @@ def emit_event(workspace_id: str, kind: str, title: str, detail: str | None = No
 
 def purge_document(connection: sqlite3.Connection, workspace_id: str, document_id: str) -> None:
     """Remove a document and every database trace of it."""
+    chunk_ids = [
+        row["id"]
+        for row in connection.execute(
+            "SELECT id FROM chunks WHERE document_id=? AND workspace_id=?",
+            (document_id, workspace_id),
+        ).fetchall()
+    ]
+    remove_chunks_from_graph(connection, workspace_id, chunk_ids)
     connection.execute("DELETE FROM chunks_fts WHERE document_id=? AND workspace_id=?", (document_id, workspace_id))
     connection.execute("DELETE FROM index_chunk_embeddings WHERE chunk_id IN (SELECT id FROM chunks WHERE document_id=?)", (document_id,))
     connection.execute("DELETE FROM index_chunks WHERE chunk_id IN (SELECT id FROM chunks WHERE document_id=?)", (document_id,))
@@ -162,15 +172,22 @@ def process_job(job_id: str) -> None:
         with db() as connection:
             set_job(connection, job_id, stage="embedding", progress=0.58)
             connection.execute("UPDATE documents SET stage='embedding', progress=0.58, embedding=? WHERE id=?", (embedding_identity(embedding_row), document_id))
-        embedded_chunks = [(chunk, providers.embed_text(embedding_row, chunk["text"])) for chunk in chunks]
+        batch_size = max(1, int(os.getenv("KNOWLEDGEOS_EMBED_BATCH_SIZE", "32")))
+        embedded_chunks: list[tuple[dict[str, Any], list[float]]] = []
+        for offset in range(0, len(chunks), batch_size):
+            batch = chunks[offset:offset + batch_size]
+            vectors = providers.embed_texts(embedding_row, [chunk["text"] for chunk in batch])
+            embedded_chunks.extend(zip(batch, vectors))
 
         with db() as connection:
             current = connection.execute("SELECT version, content_hash FROM documents WHERE id=?", (document_id,)).fetchone()
             if current is None or int(current["version"]) != version - 1 or current["content_hash"] != content_hash_for_version:
                 raise RuntimeError("Document changed while it was being indexed; please retry")
             connection.execute("UPDATE document_versions SET current=0 WHERE document_id=?", (document_id,))
+            graph_chunks: list[dict[str, Any]] = []
             for chunk, vector in embedded_chunks:
                 chunk_id = str(uuid.uuid4())
+                graph_chunks.append({"id": chunk_id, "text": chunk["text"], "section": chunk.get("section")})
                 connection.execute(
                     "INSERT INTO chunks(id, workspace_id, document_id, version, ordinal, text, line_start, line_end, section, chunk_type, page_number, start_offset, end_offset, tokens, embedding_json) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -184,8 +201,10 @@ def process_job(job_id: str) -> None:
                 )
                 connection.execute("INSERT INTO chunks_fts(text, chunk_id, workspace_id, document_id) VALUES (?, ?, ?, ?)", (chunk["text"], chunk_id, workspace_id, document_id))
             if previous_chunk_ids:
+                remove_chunks_from_graph(connection, workspace_id, previous_chunk_ids)
                 connection.executemany("UPDATE chunks SET superseded=1 WHERE id=?", [(chunk_id,) for chunk_id in previous_chunk_ids])
                 connection.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(chunk_id,) for chunk_id in previous_chunk_ids])
+            index_document_graph(connection, workspace_id, document_id, graph_chunks)
             # Keep the live index aligned without waiting for a manual rebuild.
             # Candidate indexes remain isolated snapshots until activation.
             active = active_index(connection, workspace_id)
@@ -198,7 +217,7 @@ def process_job(job_id: str) -> None:
             connection.execute("INSERT INTO document_versions(id, workspace_id, document_id, version, content_hash, created_at, chunks, reused, newly_embedded, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (str(uuid.uuid4()), workspace_id, document_id, version, content_hash_for_version, now_ms(), len(chunks), 0, len(chunks), "Initial ingestion" if version == 1 else "Incremental update"))
             set_job(connection, job_id, stage="validating", progress=0.93)
             connection.execute("UPDATE documents SET stage='validating', progress=0.93 WHERE id=?", (document_id,))
-            connection.execute("UPDATE documents SET status='synced', stage=NULL, progress=NULL, indexed_at=?, version=?, parser=?, chunker=?, pages=?, title=?, author=?, error=NULL WHERE id=?", (now_ms(), version, f"{extension(document['filename']) or 'text'}-v1", f"fixed-{CHUNK_SIZE}-{CHUNK_OVERLAP}", pages, extracted.title or document["title"] or Path(document["filename"]).stem, extracted.author, document_id))
+            connection.execute("UPDATE documents SET status='synced', stage=NULL, progress=NULL, indexed_at=?, version=?, parser=?, chunker=?, pages=?, title=?, author=?, error=NULL WHERE id=?", (now_ms(), version, extracted.parser or f"{extension(document['filename']) or 'text'}-v1", f"fixed-{CHUNK_SIZE}-{CHUNK_OVERLAP}", pages, extracted.title or document["title"] or Path(document["filename"]).stem, extracted.author, document_id))
             set_job(connection, job_id, status="completed", stage="completed", progress=1)
             clear_resolved_failures(connection, workspace_id, document_id, job_id)
         emit_event(workspace_id, "sync", f"{document['filename']} indexed", f"{len(chunks)} chunks", document_id=document_id)

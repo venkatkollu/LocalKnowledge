@@ -25,6 +25,10 @@ node_modules
 dist
 *.tsbuildinfo
 
+# rust build artifacts
+rust/localrag-core/target/
+target/
+
 # private implementation plan (local only, never commit)
 /IMPLEMENTATION_PLAN.md
 

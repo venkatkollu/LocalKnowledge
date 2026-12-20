@@ -1,0 +1,19 @@
+{
+  "devDependencies": {
+    "@shikijs/langs": "^4.6.0",
+    "css": "^3.0.0",
+    "docker": "^1.0.0",
+    "go": "^3.0.1",
+    "html": "^1.0.0",
+    "javascript": "^1.0.0",
+    "json": "^11.0.0",
+    "make": "^0.8.1",
+    "markdown": "^0.5.0",
+    "php": "^2.0.0",
+    "python": "^0.0.4",
+    "rust": "^1.0.8-nightly",
+    "typescript": "^7.0.2",
+    "xml": "^1.0.1",
+    "yaml": "^2.9.1"
+  }
+}

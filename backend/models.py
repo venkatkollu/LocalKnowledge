@@ -1,7 +1,7 @@
 """Request payload models shared by the HTTP layer."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -33,6 +33,13 @@ class ProviderUpdate(BaseModel):
 
 
 
+class ChatTurn(BaseModel):
+    """One earlier message in the conversation, sent back for follow-ups."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=20_000)
     top_k: int = Field(default=6, ge=1, le=20)
@@ -42,6 +49,14 @@ class ChatRequest(BaseModel):
     document_ids: list[str] | None = Field(default=None, max_length=64)
     filters: dict[str, Any] | None = None
     disable_cache: bool = False
+    # Retrieval strategy chosen per query:
+    # - auto: hybrid FTS5/dense plus graph expansion when entity seeds match
+    # - hybrid: FTS5/BM25 + dense vectors only
+    # - graph: entity graph only (no embedding call)
+    # - hybrid_graph: both retrievers fused with reciprocal ranks
+    retrieval_mode: Literal["auto", "hybrid", "graph", "hybrid_graph"] = "auto"
+    # Earlier turns, oldest first. The client sends only the last few.
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
 
 
 
