@@ -94,27 +94,34 @@ mkdir -p "$HOME/.local/bin"
 LAUNCHER="$HOME/.local/bin/localrag"
 cat > "$LAUNCHER" <<EOF
 #!/usr/bin/env bash
-# Launch Local KnowledgeOS (API + built UI) on http://127.0.0.1:\${KNOWLEDGEOS_PORT:-8000}
-set -euo pipefail
-cd "$ROOT"
-unset PYTHONPATH PYTHONHOME
-export KNOWLEDGEOS_DATA_DIR="\${KNOWLEDGEOS_DATA_DIR:-$ROOT/data}"
-exec "$ROOT/.venv/bin/python" -m uvicorn backend.main:app \\
-  --app-dir "$ROOT" --host "\${KNOWLEDGEOS_HOST:-127.0.0.1}" --port "\${KNOWLEDGEOS_PORT:-8000}"
+# Launch Local KnowledgeOS (starts the server if needed and opens the browser).
+exec "$ROOT/start.sh" "\$@"
 EOF
 chmod +x "$LAUNCHER"
 
-mkdir -p "$HOME/.local/share/applications"
-cat > "$HOME/.local/share/applications/localrag.desktop" <<EOF
+mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons"
+ICON="$HOME/.local/share/icons/localrag.png"
+if [ -f "$ROOT/docs/assets/Eco Knowledge Network Logo.png" ]; then
+  cp "$ROOT/docs/assets/Eco Knowledge Network Logo.png" "$ICON"
+fi
+for desktop_dir in "$HOME/.local/share/applications" "$HOME/Desktop"; do
+  [ -d "$desktop_dir" ] || continue
+  cat > "$desktop_dir/localrag.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Local KnowledgeOS
 Comment=Private, local-first knowledge workspace
 Exec=$LAUNCHER
-Terminal=true
+Path=$ROOT
+Icon=$ICON
+Terminal=false
+StartupNotify=false
 Categories=Office;Utility;
 EOF
-chmod 644 "$HOME/.local/share/applications/localrag.desktop"
+  chmod +x "$desktop_dir/localrag.desktop"
+done
+gio set "$HOME/.local/share/applications/localrag.desktop" metadata::trusted true 2>/dev/null || true
+[ -f "$HOME/Desktop/localrag.desktop" ] && gio set "$HOME/Desktop/localrag.desktop" metadata::trusted true 2>/dev/null || true
 
 echo
 echo "Installed. Start with: localrag"

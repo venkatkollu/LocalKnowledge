@@ -1,9 +1,16 @@
 # Quick Start Guide
 
-## 🚀 Easiest Way
+## 🚀 Easiest Way (local, no Docker)
 
 ```bash
-# One command starts everything (if you have Docker)
+./start.sh
+```
+
+One script starts Ollama (if installed), the backend, and the built UI, then opens http://127.0.0.1:8000 in your browser. Run it again to just reopen the app; `./start.sh stop` stops it. You can also double-click **Local KnowledgeOS** on the Desktop or in the application menu. `run.sh` and `start-all.sh` now forward to `start.sh`.
+
+### Docker
+
+```bash
 cd docker
 docker compose up --build
 ```

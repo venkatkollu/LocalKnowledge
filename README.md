@@ -243,6 +243,8 @@ docker compose -f docker/docker-compose.yml -f docker/docker-compose.gpu.yml up 
 
 ### Local development
 
+Fastest start: `./start.sh` starts Ollama (if installed), the backend, and the built UI on http://127.0.0.1:8000, and opens the browser. Run it again to reuse the running app; `./start.sh stop` stops it. `./start.sh --dev` runs the Vite dev server instead. `run.sh` and `start-all.sh` are aliases for `start.sh`.
+
 Requirements: Node.js 22+, npm, Python 3.11+, and Ollama for local embeddings. Image and scanned-PDF OCR additionally require the `tesseract` binary (and `poppler` for PDF rendering); without them those files index with no extracted text.
 
 ```bash
