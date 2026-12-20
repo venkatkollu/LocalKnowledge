@@ -34,7 +34,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, NavLink } from "react-router";
+import { Link, NavLink, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 interface ProviderRow {
@@ -59,11 +59,14 @@ type SectionId =
   | "workspace"
   | "runtime";
 
+const SETTINGS_GROUPS = ["Preferences", "Workspace"] as const;
+
 const SECTIONS: {
   id: SectionId;
   label: string;
   title: string;
   description: string;
+  group: (typeof SETTINGS_GROUPS)[number];
   icon: LucideIcon;
 }[] = [
   {
@@ -71,6 +74,7 @@ const SECTIONS: {
     label: "Appearance",
     title: "Appearance",
     description: "Choose how the workspace looks in this browser.",
+    group: "Preferences",
     icon: Palette,
   },
   {
@@ -78,6 +82,7 @@ const SECTIONS: {
     label: "Answers",
     title: "Answers",
     description: "Control how much evidence is retrieved and how answers are shown.",
+    group: "Preferences",
     icon: SlidersHorizontal,
   },
   {
@@ -85,6 +90,7 @@ const SECTIONS: {
     label: "Conversations",
     title: "Conversations",
     description: "Your chat history lives only in this browser for the current workspace.",
+    group: "Preferences",
     icon: MessagesSquare,
   },
   {
@@ -92,6 +98,7 @@ const SECTIONS: {
     label: "Workspace & access",
     title: "Workspace & access",
     description: "The identity sent with each request to the local backend.",
+    group: "Workspace",
     icon: UserRound,
   },
   {
@@ -99,6 +106,7 @@ const SECTIONS: {
     label: "Runtime",
     title: "Runtime configuration",
     description: "Read-only settings reported by the backend. Change them with environment variables.",
+    group: "Workspace",
     icon: Cpu,
   },
 ];
@@ -224,7 +232,18 @@ function SettingsWorkspace() {
   const { theme, setTheme } = useTheme();
   const { sessions, clearSessions } = useChatSessions();
 
-  const [section, setSection] = useState<SectionId>("appearance");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSection = searchParams.get("tab");
+  const section: SectionId = SECTIONS.some((item) => item.id === requestedSection)
+    ? (requestedSection as SectionId)
+    : "appearance";
+  const setSection = (next: SectionId) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === "appearance") nextParams.delete("tab");
+    else nextParams.set("tab", next);
+    setSearchParams(nextParams, { replace: true, preventScrollReset: true });
+  };
+
   const [config, setConfig] = useState<RuntimeConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -335,16 +354,27 @@ function SettingsWorkspace() {
       <div className="flex min-h-0 flex-1">
         <aside
           className="hidden w-56 shrink-0 flex-col border-r border-border/70 bg-sidebar/50 p-3 md:flex lg:w-60"
-          aria-label="Settings sections"
+          aria-label="Settings navigation"
         >
-          <p className="px-2.5 pt-2 pb-2 text-[10.5px] font-medium tracking-[0.16em] text-muted-foreground/70 uppercase">
+          <p className="px-2.5 pt-2 pb-3 text-[13px] font-semibold tracking-tight">
             Settings
           </p>
-          <nav className="flex flex-col gap-0.5">
-            {SECTIONS.map((item) => navButton(item, false))}
+          <nav className="flex flex-col gap-4" aria-label="Settings sections">
+            {SETTINGS_GROUPS.map((group) => (
+              <div key={group}>
+                <p className="px-2.5 pb-1 text-[10px] font-medium tracking-[0.14em] text-muted-foreground/70 uppercase">
+                  {group}
+                </p>
+                <div className="flex flex-col gap-0.5">
+                  {SECTIONS.filter((item) => item.group === group).map((item) =>
+                    navButton(item, false),
+                  )}
+                </div>
+              </div>
+            ))}
           </nav>
           <div className="mt-auto border-t border-border/60 pt-3">
-            <p className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-medium tracking-[0.16em] text-muted-foreground/70 uppercase">
+            <p className="px-2.5 pb-1 text-[10px] font-medium tracking-[0.14em] text-muted-foreground/70 uppercase">
               System
             </p>
             <nav className="flex flex-col gap-0.5" aria-label="System pages">
@@ -352,6 +382,7 @@ function SettingsWorkspace() {
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  title={item.hint}
                   className={({ isActive }) =>
                     cn(
                       "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors duration-[var(--dur-quick)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
@@ -372,26 +403,31 @@ function SettingsWorkspace() {
 
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl px-5 py-7 sm:px-8 sm:py-9">
-            <div
-              className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-2 md:hidden"
-              aria-label="Settings sections"
-            >
-              {SECTIONS.map((item) => navButton(item, true))}
-            </div>
-            <div
-              className="mb-5 flex flex-wrap items-center gap-1.5 md:hidden"
-              aria-label="System pages"
-            >
-              {SYSTEM_NAV.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-2.5 py-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-                >
-                  <item.icon className="size-3.5" />
-                  {item.label}
-                </Link>
-              ))}
+            <div className="mb-5 space-y-2 md:hidden">
+              <div
+                className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1"
+                aria-label="Settings sections"
+              >
+                {SECTIONS.map((item) => navButton(item, true))}
+              </div>
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                aria-label="System pages"
+              >
+                <span className="mr-1 text-[10px] font-medium tracking-[0.14em] text-muted-foreground/70 uppercase">
+                  System
+                </span>
+                {SYSTEM_NAV.map((item) => (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-2.5 py-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                  >
+                    <item.icon className="size-3.5" />
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
             </div>
 
             <header className="mb-6">

@@ -16,19 +16,19 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   to: string;
-  /** One-line description shown in the sidebar sheet. */
+  /** Short description shown as a tooltip in the sidebar. */
   hint?: string;
 }
 
-/** Everyday sections, kept in the sidebar under the chat history. */
-export const PRIMARY_NAV: NavItem[] = [
-  { label: "Documents", icon: FileStack, to: "/documents" },
-  { label: "Graph", icon: Network, to: "/graph" },
-  { label: "Collections", icon: Layers, to: "/collections" },
-  { label: "Sync queue", icon: RefreshCcw, to: "/sync" },
+/** Workspace pages shown in the main navigation rail. */
+export const WORKSPACE_NAV: NavItem[] = [
+  { label: "Documents", icon: FileStack, to: "/documents", hint: "Files and folders" },
+  { label: "Graph", icon: Network, to: "/graph", hint: "Entities and relations" },
+  { label: "Collections", icon: Layers, to: "/collections", hint: "Grouped sources" },
+  { label: "Sync queue", icon: RefreshCcw, to: "/sync", hint: "Pending sync work" },
 ];
 
-/** Measurement surfaces in the separate Analysis sheet. */
+/** Measurement pages shown under Analysis in the main navigation rail. */
 export const ANALYSIS_NAV: NavItem[] = [
   {
     label: "Activity",
