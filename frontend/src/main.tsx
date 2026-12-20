@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { VlyToolbar } from "./components/vly-toolbar-readonly.tsx";
 import React, { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { ThemeProvider } from "next-themes";
 import "./index.css";
 
@@ -16,10 +16,7 @@ const SyncQueuePage = lazy(() => import("./pages/SyncQueue.tsx"));
 const ActivityPage = lazy(() => import("./pages/Activity.tsx"));
 const PerformancePage = lazy(() => import("./pages/Performance.tsx"));
 const EvaluationsPage = lazy(() => import("./pages/Evaluations.tsx"));
-const ModelsPage = lazy(() => import("./pages/Models.tsx"));
-const IndexesPage = lazy(() => import("./pages/Indexes.tsx"));
 const SettingsPage = lazy(() => import("./pages/Settings.tsx"));
-const StoragePage = lazy(() => import("./pages/Storage.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
@@ -138,10 +135,10 @@ createRoot(document.getElementById("root")!).render(
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/performance" element={<PerformancePage />} />
               <Route path="/evaluations" element={<EvaluationsPage />} />
-              <Route path="/models" element={<ModelsPage />} />
-              <Route path="/indexes" element={<IndexesPage />} />
               <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/storage" element={<StoragePage />} />
+              <Route path="/models" element={<Navigate to="/settings?tab=models" replace />} />
+              <Route path="/indexes" element={<Navigate to="/settings?tab=indexes" replace />} />
+              <Route path="/storage" element={<Navigate to="/settings?tab=storage" replace />} />
               <Route
                 path="/auth"
                 element={<AuthPage />}

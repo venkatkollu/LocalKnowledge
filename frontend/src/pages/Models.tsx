@@ -1,6 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AppShell } from "@/components/AppShell";
-import { PageBody, PageHeader, Workspace } from "@/components/system/layout";
 import { EmptyNote, Panel } from "@/components/system/panels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -209,7 +207,7 @@ function ProviderForm({
   );
 }
 
-function ModelsWorkspace() {
+export function ModelsContent() {
   const [providers, setProviders] = useState<ApiProviderProfile[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -232,20 +230,16 @@ function ModelsWorkspace() {
   };
 
   return (
-    <Workspace>
-      <PageHeader
-        title="Models"
-        description="Configure API provider profiles for generation and embeddings. Local Ollama embeddings are used by default."
-      >
-        <Button size="sm" className="h-7 text-[11px]" onClick={() => setAddOpen(true)}>
-          <Plus className="size-3.5" /> Add provider
-        </Button>
-      </PageHeader>
-
-      <PageBody>
+    <>
+      <div className="space-y-4">
         <Panel
           title="API providers"
           description="FreeLLM API, OmniRouter, OpenRouter, NVIDIA NIM, or a compatible endpoint. Remote Embeddings profiles override local Ollama."
+          actions={
+            <Button size="sm" className="h-7 text-[11px]" onClick={() => setAddOpen(true)}>
+              <Plus className="size-3.5" /> Add provider
+            </Button>
+          }
         >
           {loading ? <EmptyNote>Loading providers…</EmptyNote> : error ? <p className="text-[11px] text-[var(--term-bad)]">{error}</p> : providers.length === 0 ? (
             <div className="space-y-3">
@@ -311,7 +305,7 @@ function ModelsWorkspace() {
             </p>
           ) : null}
         </Panel>
-      </PageBody>
+      </div>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>
@@ -324,10 +318,6 @@ function ModelsWorkspace() {
           <ProviderForm onAdd={addProvider} onCancel={() => setAddOpen(false)} />
         </DialogContent>
       </Dialog>
-    </Workspace>
+    </>
   );
-}
-
-export default function Models() {
-  return <AppShell>{() => <ModelsWorkspace />}</AppShell>;
 }

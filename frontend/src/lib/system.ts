@@ -2,14 +2,11 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   BarChart3,
-  Boxes,
-  Database,
   FileStack,
   Gauge,
   Layers,
   Network,
   RefreshCcw,
-  SlidersHorizontal,
 } from "lucide-react";
 
 export interface NavItem {
@@ -48,11 +45,4 @@ export const ANALYSIS_NAV: NavItem[] = [
     to: "/evaluations",
     hint: "Answer outcomes per index",
   },
-];
-
-/** System pages linked from the main Settings page. */
-export const SYSTEM_NAV: NavItem[] = [
-  { label: "Models", icon: SlidersHorizontal, to: "/models", hint: "Providers and embeddings" },
-  { label: "Indexes", icon: Boxes, to: "/indexes", hint: "Build, validate, roll back" },
-  { label: "Storage", icon: Database, to: "/storage", hint: "Disk, database, exports" },
 ];

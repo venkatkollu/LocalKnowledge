@@ -9,11 +9,14 @@ import {
   resetPreferences,
   usePreferences,
 } from "@/lib/preferences";
-import { SYSTEM_NAV } from "@/lib/system";
+import { IndexesContent } from "@/pages/Indexes";
+import { ModelsContent } from "@/pages/Models";
+import { StorageContent } from "@/pages/Storage";
 import { cn } from "@/lib/utils";
 import {
-  ChevronRight,
+  Boxes,
   Cpu,
+  Database,
   Download,
   MessagesSquare,
   Monitor,
@@ -34,7 +37,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, NavLink, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 interface ProviderRow {
@@ -57,9 +60,12 @@ type SectionId =
   | "answers"
   | "conversations"
   | "workspace"
-  | "runtime";
+  | "runtime"
+  | "models"
+  | "indexes"
+  | "storage";
 
-const SETTINGS_GROUPS = ["Preferences", "Workspace"] as const;
+const SETTINGS_GROUPS = ["Preferences", "Workspace", "System"] as const;
 
 const SECTIONS: {
   id: SectionId;
@@ -108,6 +114,30 @@ const SECTIONS: {
     description: "Read-only settings reported by the backend. Change them with environment variables.",
     group: "Workspace",
     icon: Cpu,
+  },
+  {
+    id: "models",
+    label: "Models",
+    title: "Models",
+    description: "Configure API provider profiles for generation and embeddings. Local Ollama embeddings are used by default.",
+    group: "System",
+    icon: SlidersHorizontal,
+  },
+  {
+    id: "indexes",
+    label: "Indexes",
+    title: "Indexes",
+    description: "Build, validate, activate and roll back RAG index builds.",
+    group: "System",
+    icon: Boxes,
+  },
+  {
+    id: "storage",
+    label: "Storage",
+    title: "Storage",
+    description: "Original files and indexed chunks stored by the local backend.",
+    group: "System",
+    icon: Database,
   },
 ];
 
@@ -373,60 +403,23 @@ function SettingsWorkspace() {
               </div>
             ))}
           </nav>
-          <div className="mt-auto border-t border-border/60 pt-3">
-            <p className="px-2.5 pb-1 text-[10px] font-medium tracking-[0.14em] text-muted-foreground/70 uppercase">
-              System
-            </p>
-            <nav className="flex flex-col gap-0.5" aria-label="System pages">
-              {SYSTEM_NAV.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  title={item.hint}
-                  className={({ isActive }) =>
-                    cn(
-                      "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors duration-[var(--dur-quick)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
-                      isActive
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                    )
-                  }
-                >
-                  <item.icon className="size-3.5 shrink-0" />
-                  {item.label}
-                  <ChevronRight className="ml-auto size-3 opacity-50" />
-                </NavLink>
-              ))}
-            </nav>
-          </div>
         </aside>
 
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-2xl px-5 py-7 sm:px-8 sm:py-9">
-            <div className="mb-5 space-y-2 md:hidden">
+          <div
+            className={cn(
+              "mx-auto w-full px-5 py-7 sm:px-8 sm:py-9",
+              section === "models" || section === "indexes" || section === "storage"
+                ? "max-w-4xl"
+                : "max-w-2xl",
+            )}
+          >
+            <div className="mb-5 md:hidden">
               <div
                 className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1"
                 aria-label="Settings sections"
               >
                 {SECTIONS.map((item) => navButton(item, true))}
-              </div>
-              <div
-                className="flex flex-wrap items-center gap-1.5"
-                aria-label="System pages"
-              >
-                <span className="mr-1 text-[10px] font-medium tracking-[0.14em] text-muted-foreground/70 uppercase">
-                  System
-                </span>
-                {SYSTEM_NAV.map((item) => (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-2.5 py-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-                  >
-                    <item.icon className="size-3.5" />
-                    {item.label}
-                  </Link>
-                ))}
               </div>
             </div>
 
@@ -633,6 +626,9 @@ function SettingsWorkspace() {
               )
             ) : null}
 
+            {section === "models" ? <ModelsContent /> : null}
+            {section === "indexes" ? <IndexesContent /> : null}
+            {section === "storage" ? <StorageContent /> : null}
           </div>
         </div>
       </div>

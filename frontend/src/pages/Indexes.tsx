@@ -1,5 +1,3 @@
-import { AppShell } from "@/components/AppShell";
-import { PageBody, PageHeader, Workspace } from "@/components/system/layout";
 import { Callout, EmptyNote, KeyValue, Panel } from "@/components/system/panels";
 import { StatusDot, type Tone } from "@/components/StatusDot";
 import { Button } from "@/components/ui/button";
@@ -205,15 +203,12 @@ function IndexCard({
   );
 }
 
-function IndexesWorkspace() {
+export function IndexesContent() {
   const { indexes, loading, error, refresh, busy, runIndexAction } = useTelemetry();
 
   return (
-    <Workspace>
-      <PageHeader
-        title="Indexes"
-        description="Build, validate, activate and roll back RAG index builds."
-      >
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           size="sm"
           variant="outline"
@@ -232,9 +227,7 @@ function IndexesWorkspace() {
           <Plus className="size-3.5" />
           Create index
         </Button>
-      </PageHeader>
-
-      <PageBody>
+      </div>
         <Panel
           title="Lifecycle"
           description="Index lifecycle status and actions"
@@ -305,15 +298,6 @@ function IndexesWorkspace() {
             </li>
           </ul>
         </Panel>
-      </PageBody>
-    </Workspace>
-  );
-}
-
-export default function Indexes() {
-  return (
-    <AppShell>
-      {() => <IndexesWorkspace />}
-    </AppShell>
+    </div>
   );
 }
