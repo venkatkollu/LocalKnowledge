@@ -9,7 +9,6 @@ import {
   Layers,
   Network,
   RefreshCcw,
-  Settings,
   SlidersHorizontal,
 } from "lucide-react";
 
@@ -51,10 +50,9 @@ export const ANALYSIS_NAV: NavItem[] = [
   },
 ];
 
-/** Configuration and storage surfaces in the Settings sheet. */
+/** System pages linked from the main Settings page. */
 export const SYSTEM_NAV: NavItem[] = [
   { label: "Models", icon: SlidersHorizontal, to: "/models", hint: "Providers and embeddings" },
   { label: "Indexes", icon: Boxes, to: "/indexes", hint: "Build, validate, roll back" },
   { label: "Storage", icon: Database, to: "/storage", hint: "Disk, database, exports" },
-  { label: "Settings", icon: Settings, to: "/settings", hint: "Runtime configuration" },
 ];

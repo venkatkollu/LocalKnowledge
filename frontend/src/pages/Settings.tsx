@@ -9,11 +9,12 @@ import {
   resetPreferences,
   usePreferences,
 } from "@/lib/preferences";
+import { SYSTEM_NAV } from "@/lib/system";
 import { cn } from "@/lib/utils";
 import {
+  ChevronRight,
   Cpu,
   Download,
-  HardDrive,
   MessagesSquare,
   Monitor,
   Moon,
@@ -33,7 +34,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link } from "react-router";
+import { Link, NavLink } from "react-router";
 import { toast } from "sonner";
 
 interface ProviderRow {
@@ -51,21 +52,12 @@ interface RuntimeConfig {
   limits?: Record<string, unknown>;
 }
 
-interface StorageInfo {
-  documents?: number;
-  original_bytes?: number;
-  chunks?: number;
-  storage?: string;
-  data_directory?: string;
-}
-
 type SectionId =
   | "appearance"
   | "answers"
   | "conversations"
   | "workspace"
-  | "runtime"
-  | "storage";
+  | "runtime";
 
 const SECTIONS: {
   id: SectionId;
@@ -109,26 +101,7 @@ const SECTIONS: {
     description: "Read-only settings reported by the backend. Change them with environment variables.",
     icon: Cpu,
   },
-  {
-    id: "storage",
-    label: "Storage",
-    title: "Storage",
-    description: "Where this workspace's originals and index live on disk.",
-    icon: HardDrive,
-  },
 ];
-
-function formatBytes(value?: number): string {
-  if (!value || value <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let size = value;
-  let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
-}
 
 function stringEntries(value?: Record<string, unknown>): Record<string, string> {
   if (!value) return {};
@@ -246,17 +219,6 @@ function Segmented({
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-border/70 bg-card/70 px-4 py-3.5">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className="mt-1 text-[19px] font-semibold tracking-tight tabular-nums">
-        {value}
-      </p>
-    </div>
-  );
-}
-
 function SettingsWorkspace() {
   const { preferences, update } = usePreferences();
   const { theme, setTheme } = useTheme();
@@ -264,7 +226,6 @@ function SettingsWorkspace() {
 
   const [section, setSection] = useState<SectionId>("appearance");
   const [config, setConfig] = useState<RuntimeConfig | null>(null);
-  const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -277,15 +238,17 @@ function SettingsWorkspace() {
   const loadData = useCallback(() => {
     let disposed = false;
     setLoading(true);
-    void Promise.all([
-      apiRequest<RuntimeConfig>("/config").catch(() => null),
-      apiRequest<StorageInfo>("/storage").catch(() => null),
-    ]).then(([nextConfig, nextStorage]) => {
-      if (disposed) return;
-      setConfig(nextConfig);
-      setStorage(nextStorage);
-      setLoading(false);
-    });
+    void apiRequest<RuntimeConfig>("/config")
+      .then((nextConfig) => {
+        if (disposed) return;
+        setConfig(nextConfig);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (disposed) return;
+        setConfig(null);
+        setLoading(false);
+      });
     return () => {
       disposed = true;
     };
@@ -380,15 +343,55 @@ function SettingsWorkspace() {
           <nav className="flex flex-col gap-0.5">
             {SECTIONS.map((item) => navButton(item, false))}
           </nav>
+          <div className="mt-auto border-t border-border/60 pt-3">
+            <p className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-medium tracking-[0.16em] text-muted-foreground/70 uppercase">
+              System
+            </p>
+            <nav className="flex flex-col gap-0.5" aria-label="System pages">
+              {SYSTEM_NAV.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    cn(
+                      "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors duration-[var(--dur-quick)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                      isActive
+                        ? "bg-accent text-accent-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                    )
+                  }
+                >
+                  <item.icon className="size-3.5 shrink-0" />
+                  {item.label}
+                  <ChevronRight className="ml-auto size-3 opacity-50" />
+                </NavLink>
+              ))}
+            </nav>
+          </div>
         </aside>
 
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl px-5 py-7 sm:px-8 sm:py-9">
             <div
-              className="-mx-1 mb-5 flex gap-1 overflow-x-auto px-1 pb-2 md:hidden"
+              className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-2 md:hidden"
               aria-label="Settings sections"
             >
               {SECTIONS.map((item) => navButton(item, true))}
+            </div>
+            <div
+              className="mb-5 flex flex-wrap items-center gap-1.5 md:hidden"
+              aria-label="System pages"
+            >
+              {SYSTEM_NAV.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-2.5 py-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                >
+                  <item.icon className="size-3.5" />
+                  {item.label}
+                </Link>
+              ))}
             </div>
 
             <header className="mb-6">
@@ -594,36 +597,6 @@ function SettingsWorkspace() {
               )
             ) : null}
 
-            {section === "storage" ? (
-              loading && !storage ? (
-                <div className="grid gap-3 sm:grid-cols-3" aria-label="Loading storage">
-                  <div className="h-20 animate-pulse rounded-xl bg-muted/60" />
-                  <div className="h-20 animate-pulse rounded-xl bg-muted/60" />
-                  <div className="h-20 animate-pulse rounded-xl bg-muted/60" />
-                </div>
-              ) : storage ? (
-                <div className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <Metric label="Documents" value={String(storage.documents ?? 0)} />
-                    <Metric label="Chunks" value={String(storage.chunks ?? 0)} />
-                    <Metric label="Original size" value={formatBytes(storage.original_bytes)} />
-                  </div>
-                  <Group>
-                    <InfoRow label="Backend" value={storage.storage ?? "local filesystem"} />
-                    <InfoRow label="Data directory" value={storage.data_directory ?? "—"} />
-                  </Group>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/70 px-4 py-3">
-                  <p className="text-[11.5px] text-muted-foreground">
-                    Could not load storage details. The backend may be offline.
-                  </p>
-                  <Button variant="outline" size="sm" onClick={() => loadData()}>
-                    Retry
-                  </Button>
-                </div>
-              )
-            ) : null}
           </div>
         </div>
       </div>

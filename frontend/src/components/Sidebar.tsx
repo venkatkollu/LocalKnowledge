@@ -21,7 +21,6 @@ import { groupSessionsByDate } from "@/lib/chat-sessions";
 import {
   ANALYSIS_NAV,
   PRIMARY_NAV,
-  SYSTEM_NAV,
   type NavItem,
 } from "@/lib/system";
 import { cn } from "@/lib/utils";
@@ -95,7 +94,6 @@ export function Sidebar({
   const { sessions, activeId, openSession, startNewChat, deleteSession } =
     useChatSessions();
   const navigate = useNavigate();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
 
   const groups = groupSessionsByDate(sessions);
@@ -116,11 +114,6 @@ export function Sidebar({
   const open = (id: string) => {
     openSession(id);
     navigate("/");
-    onNavigate?.();
-  };
-
-  const closeSettings = () => {
-    setSettingsOpen(false);
     onNavigate?.();
   };
 
@@ -239,15 +232,16 @@ export function Sidebar({
 
           <ul className="space-y-0.5">
             <li>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className={cn(ROW, ROW_IDLE, "w-full text-left")}
+              <NavLink
+                to="/settings"
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn(ROW, isActive ? ROW_ACTIVE : ROW_IDLE)
+                }
               >
                 <Settings2 className="size-3.5 shrink-0" />
                 Settings
-                <ChevronRight className="ml-auto size-3.5 opacity-60" />
-              </button>
+              </NavLink>
             </li>
             <li>
               <button
@@ -279,34 +273,6 @@ export function Sidebar({
           </div>
         </div>
       </aside>
-
-      <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <SheetContent
-          side="left"
-          className="w-[min(92vw,22rem)] border-sidebar-border bg-sidebar p-0"
-        >
-          <SheetTitle className="sr-only">Settings</SheetTitle>
-          <SheetDescription className="sr-only">
-            Models, indexes, storage and configuration
-          </SheetDescription>
-          <div className="kos-scroll h-full overflow-y-auto px-3 pt-4 pb-6">
-            <div className="px-1">
-              <p className="text-[13px] font-semibold tracking-tight">
-                Settings
-              </p>
-              <p className="mt-0.5 text-[11.5px] leading-5 text-muted-foreground">
-                Models, indexes, storage and runtime configuration.
-              </p>
-            </div>
-            <GraphLines className="mt-2 h-10 w-full opacity-70" />
-            <SettingsGroup
-              title="System"
-              items={SYSTEM_NAV}
-              onNavigate={closeSettings}
-            />
-          </div>
-        </SheetContent>
-      </Sheet>
 
       <Sheet open={analysisOpen} onOpenChange={setAnalysisOpen}>
         <SheetContent
