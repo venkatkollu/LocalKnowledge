@@ -1,6 +1,7 @@
 import { NavLink, useNavigate } from "react-router";
 import { useState } from "react";
 import {
+  BarChart3,
   ChevronRight,
   MessageSquarePlus,
   Settings2,
@@ -95,6 +96,7 @@ export function Sidebar({
     useChatSessions();
   const navigate = useNavigate();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
 
   const groups = groupSessionsByDate(sessions);
   const online = health.state === "online";
@@ -119,6 +121,11 @@ export function Sidebar({
 
   const closeSettings = () => {
     setSettingsOpen(false);
+    onNavigate?.();
+  };
+
+  const closeAnalysis = () => {
+    setAnalysisOpen(false);
     onNavigate?.();
   };
 
@@ -230,15 +237,30 @@ export function Sidebar({
 
           <div className="my-2 border-t border-sidebar-border" />
 
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className={cn(ROW, ROW_IDLE, "w-full text-left")}
-          >
-            <Settings2 className="size-3.5 shrink-0" />
-            Settings &amp; analysis
-            <ChevronRight className="ml-auto size-3.5 opacity-60" />
-          </button>
+          <ul className="space-y-0.5">
+            <li>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className={cn(ROW, ROW_IDLE, "w-full text-left")}
+              >
+                <Settings2 className="size-3.5 shrink-0" />
+                Settings
+                <ChevronRight className="ml-auto size-3.5 opacity-60" />
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => setAnalysisOpen(true)}
+                className={cn(ROW, ROW_IDLE, "w-full text-left")}
+              >
+                <BarChart3 className="size-3.5 shrink-0" />
+                Analysis
+                <ChevronRight className="ml-auto size-3.5 opacity-60" />
+              </button>
+            </li>
+          </ul>
 
           <div className="mt-1.5 flex items-center gap-2 px-2 text-[10.5px] text-muted-foreground/80">
             <StatusDot tone={tone} pulse={health.state === "checking"} />
@@ -263,29 +285,52 @@ export function Sidebar({
           side="left"
           className="w-[min(92vw,22rem)] border-sidebar-border bg-sidebar p-0"
         >
-          <SheetTitle className="sr-only">Settings and analysis</SheetTitle>
+          <SheetTitle className="sr-only">Settings</SheetTitle>
           <SheetDescription className="sr-only">
-            Measurement, configuration and storage sections
+            Models, indexes, storage and configuration
           </SheetDescription>
           <div className="kos-scroll h-full overflow-y-auto px-3 pt-4 pb-6">
             <div className="px-1">
               <p className="text-[13px] font-semibold tracking-tight">
-                Settings &amp; analysis
+                Settings
               </p>
               <p className="mt-0.5 text-[11.5px] leading-5 text-muted-foreground">
-                How this workspace measures itself, and the knobs behind it.
+                Models, indexes, storage and runtime configuration.
+              </p>
+            </div>
+            <GraphLines className="mt-2 h-10 w-full opacity-70" />
+            <SettingsGroup
+              title="System"
+              items={SYSTEM_NAV}
+              onNavigate={closeSettings}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={analysisOpen} onOpenChange={setAnalysisOpen}>
+        <SheetContent
+          side="left"
+          className="w-[min(92vw,22rem)] border-sidebar-border bg-sidebar p-0"
+        >
+          <SheetTitle className="sr-only">Analysis</SheetTitle>
+          <SheetDescription className="sr-only">
+            Activity, performance and evaluation sections
+          </SheetDescription>
+          <div className="kos-scroll h-full overflow-y-auto px-3 pt-4 pb-6">
+            <div className="px-1">
+              <p className="text-[13px] font-semibold tracking-tight">
+                Analysis
+              </p>
+              <p className="mt-0.5 text-[11.5px] leading-5 text-muted-foreground">
+                How this workspace measures itself.
               </p>
             </div>
             <GraphLines className="mt-2 h-10 w-full opacity-70" />
             <SettingsGroup
               title="Analysis"
               items={ANALYSIS_NAV}
-              onNavigate={closeSettings}
-            />
-            <SettingsGroup
-              title="System"
-              items={SYSTEM_NAV}
-              onNavigate={closeSettings}
+              onNavigate={closeAnalysis}
             />
           </div>
         </SheetContent>

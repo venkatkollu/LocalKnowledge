@@ -17,7 +17,7 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   to: string;
-  /** One-line description shown in the settings sheet. */
+  /** One-line description shown in the sidebar sheet. */
   hint?: string;
 }
 
@@ -29,7 +29,7 @@ export const PRIMARY_NAV: NavItem[] = [
   { label: "Sync queue", icon: RefreshCcw, to: "/sync" },
 ];
 
-/** Measurement surfaces, merged into the settings sheet. */
+/** Measurement surfaces in the separate Analysis sheet. */
 export const ANALYSIS_NAV: NavItem[] = [
   {
     label: "Activity",
@@ -51,7 +51,7 @@ export const ANALYSIS_NAV: NavItem[] = [
   },
 ];
 
-/** Configuration and storage surfaces, merged into the settings sheet. */
+/** Configuration and storage surfaces in the Settings sheet. */
 export const SYSTEM_NAV: NavItem[] = [
   { label: "Models", icon: SlidersHorizontal, to: "/models", hint: "Providers and embeddings" },
   { label: "Indexes", icon: Boxes, to: "/indexes", hint: "Build, validate, roll back" },
