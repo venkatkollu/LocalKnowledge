@@ -1,50 +1,25 @@
-<div align="center">
+# Local KnowledgeOS
 
-<div style="margin: 20px 0;">
-  <img src="docs/assets/Eco Knowledge Network Logo.png" width="120" height="120" alt="Eco Knowledge Network Logo" style="border-radius: 20px; box-shadow: 0 8px 32px rgba(70, 105, 144, 0.30);">
-</div>
+**Private, local-first RAG workspace** — ingest private documents, build inspectable
+indexes, and ask grounded questions with citations. Originals, metadata, lexical
+search, vectors, traces, and the answer cache stay local by default; remote
+OpenAI-compatible providers are optional.
 
-# 🚀 Local KnowledgeOS: Private, Local-First RAG Workspace
+![React + Vite](https://img.shields.io/badge/React_%2B_Vite-146478?style=flat-square)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square)
+![SQLite FTS5](https://img.shields.io/badge/SQLite_%2B_FTS5-6b7280?style=flat-square)
+![Docker](https://img.shields.io/badge/Docker-Ready-2496ed?style=flat-square)
+![Local-first](https://img.shields.io/badge/Local--First-Private_by_Default-4f9361?style=flat-square)
 
-<p align="center">
-  <em>Ingest private knowledge. Build inspectable indexes. Ask grounded questions with citations.</em>
-</p>
+![Architecture](docs/assets/architecture.png)
 
-<div align="center" style="margin: 30px 0;">
-  <img src="docs/assets/architecture.png" width="1000" alt="Local KnowledgeOS hand-drawn architecture diagram">
-</div>
+[Installation](#installation) · [Architecture](#architecture) · [Configuration](#configuration) · [Repository structure](#repository-structure)
 
-<div align="center">
-  <div style="width: 100%; height: 2px; margin: 20px 0; background: linear-gradient(90deg, transparent, #4f9361, transparent);"></div>
-</div>
-
-<div align="center">
-  <div style="background: linear-gradient(135deg, #edf7ef 0%, #eef3f8 100%); border-radius: 15px; padding: 25px; text-align: center;">
-    <p>
-      <a href="https://github.com/venkatkollu/LocalKnowledge"><img src="https://img.shields.io/badge/🔥Project-Page-4f9361?style=for-the-badge&logo=github&logoColor=white&labelColor=1f2937" alt="Project page"></a>
-      <a href="docs/assets/architecture.png"><img src="https://img.shields.io/badge/🧭Architecture-Diagram-456990?style=for-the-badge&logoColor=white&labelColor=1f2937" alt="Architecture diagram"></a>
-      <a href="docs/screenshots/working-query.png"><img src="https://img.shields.io/badge/🖥️Live%20UI-Screenshots-7c5aa6?style=for-the-badge&logoColor=white&labelColor=1f2937" alt="UI screenshots"></a>
-    </p>
-    <p>
-      <img src="https://img.shields.io/badge/⚛️React%20%2B%20Vite-Frontend-646cff?style=for-the-badge&logo=react&logoColor=white&labelColor=1f2937" alt="React and Vite">
-      <img src="https://img.shields.io/badge/🐍FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white&labelColor=1f2937" alt="FastAPI">
-      <img src="https://img.shields.io/badge/🗃️SQLite%20%2B%20FTS5-Local%20Storage-6b7280?style=for-the-badge&logo=sqlite&logoColor=white&labelColor=1f2937" alt="SQLite and FTS5">
-    </p>
-    <p>
-      <img src="https://img.shields.io/badge/🔒Local--First-Private%20by%20Default-4f9361?style=for-the-badge&labelColor=1f2937" alt="Local first">
-      <img src="https://img.shields.io/badge/📦Docker-Ready-2496ed?style=for-the-badge&logo=docker&logoColor=white&labelColor=1f2937" alt="Docker ready">
-      <img src="https://img.shields.io/badge/🧪Build-Verified-2f855a?style=for-the-badge&labelColor=1f2937" alt="Build verified">
-    </p>
-  </div>
-</div>
-
-</div>
-
-> Local KnowledgeOS is a self-hosted knowledge workspace for indexing private documents and asking evidence-backed questions. Originals, metadata, lexical search, vectors, traces, and answer cache stay local by default; remote OpenAI-compatible providers are optional.
+> Local KnowledgeOS is a self-hosted knowledge workspace for indexing private documents and asking evidence-backed questions.
 
 ---
 
-## 🎉 Highlights
+## Highlights
 
 - **Local document ingestion** for Markdown, text, PDF, Word, Excel, PowerPoint, CSV, source code, JSON, YAML, SQL, HTML, CSS, XML, logs, images (OCR), local folders, and shallow HTTPS Git clones. Scanned PDF pages fall back to OCR when tesseract and poppler are installed. <br><img src="docs/screenshots/doc-ingestion.png" width="200" alt="Document ingestion interface">
 - **Hybrid retrieval** combining SQLite FTS5/BM25, dense cosine similarity, reciprocal-rank fusion, and a local reranking heuristic. Retrieval is scoped to the active index and to document/filename/extension filters before scoring.
@@ -64,7 +39,7 @@
 - **Workspace isolation** on every persistent row, optional bearer authentication, encrypted provider keys, and a Docker Compose deployment.
 - **Document ingestion UI** <br><img src="docs/screenshots/doc-ingestion.png" width="200" alt="Document ingestion interface">
 
-## 🧠 Hybrid + Graph RAG modes
+## Hybrid + Graph RAG modes
 
 | Mode | What it does |
 | --- | --- |
@@ -75,15 +50,15 @@
 
 The entity graph is built automatically during ingestion, deleted with its document, and backfilled once at startup for existing workspaces. Rebuild it on demand with `POST /api/graphrag/rebuild`; inspect counts and top entities with `GET /api/graphrag/stats`. Cache keys include the retrieval mode, so answers from different modes never mix.
 
-## ⚡ Fast OCR and PDF reading
+## Fast OCR and PDF reading
 
 PDFs are read with PyMuPDF; pages with fewer than `KNOWLEDGEOS_OCR_MIN_CHARS` non-space characters are rendered once at `KNOWLEDGEOS_OCR_DPI` (default 150) and OCR'd in parallel (`KNOWLEDGEOS_OCR_WORKERS`, default up to 4). Engine order for `KNOWLEDGEOS_OCR_ENGINE=auto` is Tesseract (fastest measured CPU path) → RapidOCR (PP-OCRv6 small models, pip-installed, no system binary, works on Windows) → none. Set `KNOWLEDGEOS_OCR_ENGINE=tesseract|rapidocr|none` to force one. Images use the same engines.
 
-## 🦀 Rust core
+## Rust core
 
 `rust/localrag-core` is a PyO3 extension (abi3, Python ≥ 3.9) exporting `cosine_json` and `lexical_overlap`. `backend/fastcore.py` imports it as `localrag_core` and falls back to NumPy or pure Python when it is not installed. The Linux and Windows installers build it automatically when Cargo is present. Standalone installs serve the built UI from FastAPI on the same port as the API.
 
-## 🕸️ Catalog graph
+## Catalog graph
 
 The **Graph** view projects the workspace catalog into an interactive node-link map. Documents are grouped by version and colored by chunk type (text, heading, table, figure, list, code, equation), so you can see at a glance how a corpus is structured and where each chunk type lives.
 
@@ -91,7 +66,7 @@ The **Graph** view projects the workspace catalog into an interactive node-link 
 - Click a document node to load its chunks (capped at 500 per document) and inspect each chunk's ordinal, type, page, section, symbol, line range, token count, and excerpt.
 - The graph is read-only and workspace-scoped, like every other view; it queries `GET /api/graph` behind the same authentication as the rest of the API.
 
-## 🖥️ Product preview
+## Product preview
 
 <div align="center">
 <table>
@@ -110,7 +85,7 @@ The **Graph** view projects the workspace catalog into an interactive node-link 
 </table>
 </div>
 
-## 📰 Project status
+## Project status
 
 - **Current:** Local-first ingestion, hybrid retrieval, streaming answers, workspace-scoped storage, and index lifecycle management are implemented. Retrieval is scoped to the active index, cache keys include index, filters, intent, top_k, generation model and embedding space, and answers are claim-verified against their citations.
 - **Runtime:** The frontend builds successfully with Vite; the FastAPI health endpoint reports SQLite/FTS5 availability and the configured embedding provider.
@@ -175,7 +150,7 @@ Candidate revisions are evaluated before activation. The active revision remains
 
 </details>
 
-## 🧭 Table of Contents
+## Table of Contents
 
 - [Installation](#-installation)
   - [Docker Compose](#docker-compose-recommended)
@@ -190,7 +165,7 @@ Candidate revisions are evaluated before activation. The active revision remains
 - [Security notes](#-security-notes)
 - [License](#-license)
 
-## 📦 Installation
+## Installation
 
 ### One-command install (Linux / Windows)
 
@@ -274,7 +249,7 @@ KNOWLEDGEOS_OLLAMA_AUTO_PULL=false \
 ./backend/run.sh
 ```
 
-## 🚀 Usage
+## Usage
 
 1. Open **Documents** and add files, a local folder, or a shallow HTTPS Git repository.
 2. Watch the sync queue as content moves through parsing, chunking, embedding, indexing, and validation.
@@ -285,7 +260,7 @@ KNOWLEDGEOS_OLLAMA_AUTO_PULL=false \
 - **Doc ingestion** to add files, a local folder, or a shallow HTTPS Git repository.
 6. Configure local or OpenAI-compatible generation and embedding providers from **Models**.
 
-## 🏗️ Architecture
+## Architecture
 
 The hand-drawn architecture diagram at the top of this README is the primary visual. An editable Mermaid reference is also available at [`docs/architecture.mmd`](./docs/architecture.mmd).
 
@@ -310,7 +285,7 @@ Chat requests now carry an optional `history` list of previous turns (oldest fir
 
 SQLite runs in WAL mode and stores metadata, jobs, chunks, FTS5 records, vectors, traces, cache entries, and index revisions. Immutable uploaded or synchronized originals live under `data/files/<workspace>`. The adapter boundary leaves room for PostgreSQL, pgvector/Qdrant, S3/MinIO, or Redis in a larger deployment.
 
-## ⚙️ Configuration
+## Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -349,7 +324,7 @@ Both secrets also accept `KNOWLEDGEOS_AUTH_SECRET_FILE` and `KNOWLEDGEOS_ENCRYPT
 
 See [`.env.example`](./.env.example) and [`.env.docker.example`](./.env.docker.example) for the full configuration surface.
 
-## 🗂️ Repository structure
+## Repository structure
 
 ```text
 .
@@ -389,7 +364,7 @@ See [`.env.example`](./.env.example) and [`.env.docker.example`](./.env.docker.e
 └── .dockerignore
 ```
 
-## 🧪 Development checks
+## Development checks
 
 ```bash
 python3 -m pip install -r backend/requirements-dev.txt
@@ -402,7 +377,7 @@ python3 tests/smoke_runner.py
 
 The pytest suite fakes the provider and executor call sites so it does not need Ollama. `tests/test_secret_management.py` and `tests/retrieval_and_cache_checks.py` are standalone subprocess characterization suites.
 
-## 🔒 Security notes
+## Security notes
 
 - On first run without explicit variables, the backend generates random persistent secrets in `data/.auth_secret` and `data/.encryption_key` (mode `600`). Back them up with the database; losing the encryption key makes stored provider keys unrecoverable.
 - Set `KNOWLEDGEOS_ALLOW_ANONYMOUS=false` and a strong `KNOWLEDGEOS_AUTH_SECRET` outside local development. The backend refuses to start with the known development default when anonymous access is disabled.
@@ -413,6 +388,6 @@ The pytest suite fakes the provider and executor call sites so it does not need 
 - Do not commit `.env`, `data/`, SQLite files, generated secrets, or provider keys.
 - Keep `KNOWLEDGEOS_ALLOW_HASH_EMBEDDING_FALLBACK=false` in production.
 
-## 📄 License
+## License
 
 See the repository for the current license and contribution terms.

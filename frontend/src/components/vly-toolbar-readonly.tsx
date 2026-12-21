@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MousePointer, ExternalLink, AlertTriangle } from "lucide-react";
+import { MousePointer, AlertTriangle } from "lucide-react";
 
 import { snapdom } from "@zumer/snapdom";
 
@@ -327,17 +327,6 @@ export const VlyToolbar: React.FC = () => {
     // Optionally do something on unhover
   }, []);
 
-  // Get project name for redirect URL
-  const getProjectName = () => {
-    if (typeof window !== "undefined") {
-      const hostname = window.location.hostname;
-      // Extract project name from hostname (e.g., "projectname.vly.sh")
-      const match = hostname.match(/^([^.]+)\.vly\.sh$/);
-      return match ? match[1] : "unknown";
-    }
-    return "unknown";
-  };
-
   // Handle escape key to close modal
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -361,11 +350,6 @@ export const VlyToolbar: React.FC = () => {
 
   const handleContinue = () => {
     setShowDevOverlay(false);
-  };
-
-  const handleGoToProject = () => {
-    const projectName = getProjectName();
-    window.location.href = `https://freebuff.com/project/${projectName}?publish=true`;
   };
 
   return (
@@ -408,9 +392,9 @@ export const VlyToolbar: React.FC = () => {
                     <span 
                       id="dev-env-label"
                       className="text-sm font-medium text-gray-700"
-                      title="Development deployment - should not be shared publicly. Use 'Go to project' to create a production version."
+                      title="Development deployment - should not be shared publicly."
                     >
-                      This is a testing environment. Share only your published project.
+                      This is a testing environment. Share only your production deployment.
                     </span>
                   </div>
                 </div>
@@ -422,19 +406,6 @@ export const VlyToolbar: React.FC = () => {
                   <MousePointer className="h-4 w-4 text-gray-600" />
                   <span className="text-sm font-medium text-gray-700">
                     Click to test
-                  </span>
-                </button>
-                <div className="h-6 w-px bg-gray-300"></div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleGoToProject();
-                  }}
-                  className="flex items-center gap-2 rounded px-2 py-1 transition-colors hover:bg-white/95"
-                >
-                  <ExternalLink className="h-4 w-4 text-gray-600" />
-                  <span className="text-sm font-medium text-gray-700">
-                    Publish Project
                   </span>
                 </button>
               </div>

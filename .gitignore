@@ -87,3 +87,11 @@ Thumbs.db
 *.log
 *.swp
 *.swo
+
+# AI coding tool state (local only, never commit)
+/.freebuff/
+/.claude/
+/.codex/
+/.agents/
+/.opencode/
+/.aws/
