@@ -14,7 +14,10 @@ from . import providers, runtime
 from .config import CHUNK_OVERLAP, CHUNK_SIZE, SETTINGS
 from .db import db
 from .documents import document_row, row_document
+from .fastcore import embedding_blob
+from .folders import invalidate_folder_overview, parse_metadata
 from .graphrag import index_document_graph, remove_chunks_from_graph
+from .metadata_extract import enrich_document_metadata
 from .indexes import active_index, refresh_index_membership
 from .chunking import StructureAwareChunker
 from .parsing import extract_document
@@ -131,6 +134,19 @@ def process_job(job_id: str) -> None:
         extracted = extract_document(Path(document["storage_path"]), document["filename"])
         text = extracted.text
         pages = extracted.pages
+        # Automatic paper metadata: subject, semester, year and exam type.
+        # Manual edits are kept across syncs; otherwise heuristics run first
+        # and a configured generation provider may refine them.
+        if document["metadata_source"] == "manual":
+            metadata = parse_metadata(document)
+            metadata_source = "manual"
+        else:
+            with db() as connection:
+                provider_value = choose_provider(connection, workspace_id, "Generation")
+                metadata_provider = dict(provider_value) if provider_value is not None else None
+            metadata, metadata_source = enrich_document_metadata(
+                metadata_provider, document["filename"], text
+            )
         chunker = StructureAwareChunker(chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP)
         chunk_infos = chunker.chunk(
             text,
@@ -189,14 +205,14 @@ def process_job(job_id: str) -> None:
                 chunk_id = str(uuid.uuid4())
                 graph_chunks.append({"id": chunk_id, "text": chunk["text"], "section": chunk.get("section")})
                 connection.execute(
-                    "INSERT INTO chunks(id, workspace_id, document_id, version, ordinal, text, line_start, line_end, section, chunk_type, page_number, start_offset, end_offset, tokens, embedding_json) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO chunks(id, workspace_id, document_id, version, ordinal, text, line_start, line_end, section, chunk_type, page_number, start_offset, end_offset, tokens, embedding_json, embedding_blob) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         chunk_id, workspace_id, document_id, version, chunk["ordinal"], chunk["text"],
                         chunk["line_start"], chunk["line_end"], chunk.get("section"),
                         chunk.get("chunk_type", "text"), chunk.get("page_number"),
                         chunk.get("start_offset"), chunk.get("end_offset"), chunk["tokens"],
-                        json_dumps(vector),
+                        json_dumps(vector), embedding_blob(vector),
                     ),
                 )
                 connection.execute("INSERT INTO chunks_fts(text, chunk_id, workspace_id, document_id) VALUES (?, ?, ?, ?)", (chunk["text"], chunk_id, workspace_id, document_id))
@@ -217,7 +233,19 @@ def process_job(job_id: str) -> None:
             connection.execute("INSERT INTO document_versions(id, workspace_id, document_id, version, content_hash, created_at, chunks, reused, newly_embedded, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (str(uuid.uuid4()), workspace_id, document_id, version, content_hash_for_version, now_ms(), len(chunks), 0, len(chunks), "Initial ingestion" if version == 1 else "Incremental update"))
             set_job(connection, job_id, stage="validating", progress=0.93)
             connection.execute("UPDATE documents SET stage='validating', progress=0.93 WHERE id=?", (document_id,))
-            connection.execute("UPDATE documents SET status='synced', stage=NULL, progress=NULL, indexed_at=?, version=?, parser=?, chunker=?, pages=?, title=?, author=?, error=NULL WHERE id=?", (now_ms(), version, extracted.parser or f"{extension(document['filename']) or 'text'}-v1", f"fixed-{CHUNK_SIZE}-{CHUNK_OVERLAP}", pages, extracted.title or document["title"] or Path(document["filename"]).stem, extracted.author, document_id))
+            connection.execute(
+                "UPDATE documents SET status='synced', stage=NULL, progress=NULL, indexed_at=?, version=?, parser=?, chunker=?, pages=?, title=?, author=?, "
+                "subject=?, semester=?, exam_year=?, exam_type=?, metadata_json=?, metadata_source=?, error=NULL WHERE id=?",
+                (
+                    now_ms(), version, extracted.parser or f"{extension(document['filename']) or 'text'}-v1",
+                    f"fixed-{CHUNK_SIZE}-{CHUNK_OVERLAP}", pages,
+                    extracted.title or document["title"] or Path(document["filename"]).stem, extracted.author,
+                    metadata.get("subject"), metadata.get("semester"),
+                    metadata.get("exam_year") or metadata.get("year"), metadata.get("exam_type"),
+                    json_dumps(metadata), metadata_source, document_id,
+                ),
+            )
+            invalidate_folder_overview(connection, workspace_id, document["folder_id"])
             set_job(connection, job_id, status="completed", stage="completed", progress=1)
             clear_resolved_failures(connection, workspace_id, document_id, job_id)
         emit_event(workspace_id, "sync", f"{document['filename']} indexed", f"{len(chunks)} chunks", document_id=document_id)
@@ -274,18 +302,27 @@ def save_local_file(source: Path, workspace_id: str) -> tuple[Path, int, str]:
 
 
 
-def queue_document(workspace_id: str, filename: str, path: Path, size: int, digest: str, source_path: str = "Uploads") -> tuple[dict[str, Any], dict[str, Any] | None]:
+def queue_document(workspace_id: str, filename: str, path: Path, size: int, digest: str, source_path: str = "Uploads", folder_id: str | None = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
     timestamp = now_ms()
     with db() as connection:
         source_existing = connection.execute("SELECT * FROM documents WHERE workspace_id=? AND path=? AND filename=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1", (workspace_id, source_path, filename)).fetchone()
         if source_existing:
             if source_existing["content_hash"] == digest:
+                if folder_id and source_existing["folder_id"] != folder_id:
+                    connection.execute("UPDATE documents SET folder_id=?, updated_at=? WHERE id=?", (folder_id, timestamp, source_existing["id"]))
+                    invalidate_folder_overview(connection, workspace_id, folder_id, source_existing["folder_id"])
+                    source_existing = connection.execute("SELECT * FROM documents WHERE id=?", (source_existing["id"],)).fetchone()
                 return row_document(source_existing), None
             hash_owner = connection.execute("SELECT * FROM documents WHERE workspace_id=? AND content_hash=? AND deleted_at IS NULL AND id!=?", (workspace_id, digest, source_existing["id"])).fetchone()
             if hash_owner:
+                if folder_id and hash_owner["folder_id"] != folder_id:
+                    connection.execute("UPDATE documents SET folder_id=?, updated_at=? WHERE id=?", (folder_id, timestamp, hash_owner["id"]))
+                    invalidate_folder_overview(connection, workspace_id, folder_id, hash_owner["folder_id"])
+                    hash_owner = connection.execute("SELECT * FROM documents WHERE id=?", (hash_owner["id"],)).fetchone()
                 return row_document(hash_owner), None
             document_id = source_existing["id"]
-            connection.execute("UPDATE documents SET storage_path=?, size_bytes=?, content_hash=?, status='changed', updated_at=?, error=NULL, progress=NULL, stage=NULL WHERE id=?", (str(path), size, digest, timestamp, document_id))
+            connection.execute("UPDATE documents SET storage_path=?, size_bytes=?, content_hash=?, status='changed', updated_at=?, error=NULL, progress=NULL, stage=NULL, folder_id=COALESCE(?, folder_id) WHERE id=?", (str(path), size, digest, timestamp, folder_id, document_id))
+            invalidate_folder_overview(connection, workspace_id, folder_id, source_existing["folder_id"])
             idempotency_key = f"ingest:{document_id}:{digest}"
             job_id = str(uuid.uuid4())
             connection.execute("INSERT INTO jobs(id, workspace_id, document_id, kind, status, stage, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'ingest', 'queued', 'parsing', ?, ?, ?)", (job_id, workspace_id, document_id, idempotency_key, timestamp, timestamp))
@@ -298,10 +335,15 @@ def queue_document(workspace_id: str, filename: str, path: Path, size: int, dige
         if source_existing:
             pass
         elif existing and existing["deleted_at"] is None:
+            if folder_id and existing["folder_id"] != folder_id:
+                connection.execute("UPDATE documents SET folder_id=?, updated_at=? WHERE id=?", (folder_id, timestamp, existing["id"]))
+                invalidate_folder_overview(connection, workspace_id, folder_id, existing["folder_id"])
+                existing = connection.execute("SELECT * FROM documents WHERE id=?", (existing["id"],)).fetchone()
             return row_document(existing), None
         elif existing:
             document_id = existing["id"]
-            connection.execute("UPDATE documents SET filename=?, path=?, storage_path=?, extension=?, language=?, size_bytes=?, status='not_indexed', updated_at=?, deleted_at=NULL, error=NULL, progress=NULL, stage=NULL WHERE id=?", (filename, source_path, str(path), extension(filename), language_for(filename), size, timestamp, document_id))
+            connection.execute("UPDATE documents SET filename=?, path=?, storage_path=?, extension=?, language=?, size_bytes=?, status='not_indexed', updated_at=?, deleted_at=NULL, error=NULL, progress=NULL, stage=NULL, folder_id=COALESCE(?, folder_id) WHERE id=?", (filename, source_path, str(path), extension(filename), language_for(filename), size, timestamp, folder_id, document_id))
+            invalidate_folder_overview(connection, workspace_id, folder_id, existing["folder_id"])
             idempotency_key = f"ingest:{digest}:{timestamp}"
             job_id = str(uuid.uuid4())
             connection.execute("INSERT INTO jobs(id, workspace_id, document_id, kind, status, stage, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'ingest', 'queued', 'parsing', ?, ?, ?)", (job_id, workspace_id, document_id, idempotency_key, timestamp, timestamp))
@@ -310,7 +352,8 @@ def queue_document(workspace_id: str, filename: str, path: Path, size: int, dige
             submit_job = job_id
         elif not source_existing:
             document_id = str(uuid.uuid4())
-            connection.execute("INSERT INTO documents(id, workspace_id, filename, path, storage_path, extension, language, size_bytes, content_hash, status, title, uploaded_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_indexed', ?, ?, ?)", (document_id, workspace_id, filename, source_path, str(path), extension(filename), language_for(filename), size, digest, Path(filename).stem, timestamp, timestamp))
+            connection.execute("INSERT INTO documents(id, workspace_id, filename, path, storage_path, extension, language, size_bytes, content_hash, status, title, uploaded_at, updated_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_indexed', ?, ?, ?, ?)", (document_id, workspace_id, filename, source_path, str(path), extension(filename), language_for(filename), size, digest, Path(filename).stem, timestamp, timestamp, folder_id))
+            invalidate_folder_overview(connection, workspace_id, folder_id)
             idempotency_key = f"ingest:{digest}"
             job_id = str(uuid.uuid4())
             connection.execute("INSERT INTO jobs(id, workspace_id, document_id, kind, status, stage, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'ingest', 'queued', 'parsing', ?, ?, ?)", (job_id, workspace_id, document_id, idempotency_key, timestamp, timestamp))

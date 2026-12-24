@@ -297,6 +297,34 @@ export function DocumentInspector({
                       />
                     </div>
 
+                    {document.metadata ? (
+                      <div className="rounded-md border border-border bg-background px-3 py-2">
+                        <div className="flex items-center gap-2 pb-1.5">
+                          <span className="text-[11px] font-semibold tracking-tight">
+                            Extracted details
+                          </span>
+                          <span className="term-dim ml-auto text-[10px]">
+                            {document.metadataSource === "manual"
+                              ? "edited manually"
+                              : document.metadataSource === "llm"
+                                ? "read by model"
+                                : "read automatically"}
+                          </span>
+                        </div>
+                        <MetaRow label="Subject" value={document.metadata.subject ?? undefined} mono={false} />
+                        <MetaRow label="Semester" value={document.metadata.semester ?? undefined} mono={false} />
+                        <MetaRow
+                          label="Exam year"
+                          value={document.metadata.exam_year ?? document.metadata.year ?? undefined}
+                          mono={false}
+                        />
+                        <MetaRow label="Exam type" value={document.metadata.exam_type ?? undefined} mono={false} />
+                        <MetaRow label="Institution" value={document.metadata.institution ?? undefined} mono={false} />
+                        <MetaRow label="Course code" value={document.metadata.course_code ?? undefined} mono={false} />
+                        <MetaRow label="Summary" value={document.metadata.summary ?? undefined} mono={false} />
+                      </div>
+                    ) : null}
+
                     <Collapsible className="rounded-md border border-border bg-background">
                       <CollapsibleTrigger className="group flex w-full items-center gap-2 px-3 py-2 text-left">
                         <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />

@@ -14,6 +14,7 @@ from ..auth import Principal, principal
 from ..config import INGEST_EXTENSIONS, MAX_BATCH_FILES
 from ..db import db
 from ..documents import document_row, row_document
+from ..folders import get_folder, invalidate_folder_overview, parse_metadata
 from ..ingestion import (
     emit_event,
     enqueue_existing,
@@ -23,11 +24,18 @@ from ..ingestion import (
     save_local_file,
     save_upload,
 )
-from ..models import SyncRequest
+from ..models import DocumentUpdate, SyncRequest
 from ..parsing import read_document_text
-from ..utils import extension, now_ms, safe_filename
+from ..utils import extension, json_dumps, now_ms, safe_filename
 
 router = APIRouter()
+
+
+def _check_folder(connection: Any, workspace_id: str, folder_id: str | None) -> str | None:
+    if not folder_id:
+        return None
+    get_folder(connection, workspace_id, folder_id)
+    return folder_id
 
 
 @router.get("/api/documents")
@@ -43,11 +51,15 @@ def list_documents(p: Principal = Depends(principal)) -> dict[str, Any]:
 async def upload_documents(
     request: FastAPIRequest,
     files: list[UploadFile] = File(default=[]),
+    folder_id: str | None = None,
     p: Principal = Depends(principal),
 ) -> dict[str, Any]:
     content_type = request.headers.get("content-type", "")
     if "multipart/form-data" not in content_type:
         body = await request.json()
+        folder_id = str(body.get("folder_id") or folder_id or "").strip() or None
+        with db() as connection:
+            _check_folder(connection, p.workspace_id, folder_id)
         source = Path(str(body.get("path", "")).strip()).expanduser()
         try:
             source = source.resolve(strict=True)
@@ -66,7 +78,7 @@ async def upload_documents(
         for item in candidates:
             try:
                 stored, size, digest = save_local_file(item, p.workspace_id)
-                document, job = queue_document(p.workspace_id, safe_filename(item.name), stored, size, digest, str(item.parent))
+                document, job = queue_document(p.workspace_id, safe_filename(item.name), stored, size, digest, str(item.parent), folder_id)
                 if job:
                     jobs.append(job_public(job))
                     accepted.append(document["filename"])
@@ -82,9 +94,11 @@ async def upload_documents(
     accepted: list[str] = []
     if len(files) > MAX_BATCH_FILES:
         raise HTTPException(413, f"Upload contains more than {MAX_BATCH_FILES} files")
+    with db() as connection:
+        folder_id = _check_folder(connection, p.workspace_id, folder_id)
     for upload in files:
         path, size, digest = save_upload(upload, p.workspace_id)
-        document, job = queue_document(p.workspace_id, safe_filename(upload.filename or "upload"), path, size, digest)
+        document, job = queue_document(p.workspace_id, safe_filename(upload.filename or "upload"), path, size, digest, folder_id=folder_id)
         accepted.append(document["filename"])
         if job:
             jobs.append(job_public(job))
@@ -123,6 +137,57 @@ def get_document(document_id: str, p: Principal = Depends(principal)) -> dict[st
 
 
 
+@router.patch("/api/documents/{document_id}")
+def update_document(document_id: str, payload: DocumentUpdate, p: Principal = Depends(principal)) -> dict[str, Any]:
+    """Move a document between folders or edit its extracted paper metadata."""
+    with db() as connection:
+        row = document_row(connection, p.workspace_id, document_id)
+        if row is None:
+            raise HTTPException(404, "Document not found")
+        updates: list[str] = []
+        params: list[Any] = []
+        if "folder_id" in payload.model_fields_set:
+            folder_id = payload.folder_id or None
+            _check_folder(connection, p.workspace_id, folder_id)
+            updates.append("folder_id=?")
+            params.append(folder_id)
+            invalidate_folder_overview(connection, p.workspace_id, folder_id, row["folder_id"])
+        if payload.title is not None:
+            updates.append("title=?")
+            params.append(payload.title.strip() or Path(row["filename"]).stem)
+        metadata = parse_metadata(row)
+        metadata_changed = False
+        for field in ("subject", "semester", "exam_type", "institution", "summary"):
+            if field in payload.model_fields_set:
+                value = getattr(payload, field)
+                metadata[field] = (value or "").strip() or None
+                metadata_changed = True
+        if "exam_year" in payload.model_fields_set:
+            metadata["exam_year"] = payload.exam_year
+            metadata["year"] = payload.exam_year
+            metadata_changed = True
+        if metadata_changed:
+            metadata = {key: value for key, value in metadata.items() if value not in (None, "")}
+            updates.extend(["subject=?", "semester=?", "exam_year=?", "exam_type=?", "metadata_json=?", "metadata_source='manual'"])
+            params.extend([
+                metadata.get("subject"), metadata.get("semester"),
+                metadata.get("exam_year"), metadata.get("exam_type"), json_dumps(metadata),
+            ])
+        if updates:
+            updates.append("updated_at=?")
+            params.extend([now_ms(), document_id, p.workspace_id])
+            connection.execute(
+                f"UPDATE documents SET {', '.join(updates)} WHERE id=? AND workspace_id=?",
+                params,
+            )
+            connection.execute("DELETE FROM cache_entries WHERE workspace_id=?", (p.workspace_id,))
+        updated = document_row(connection, p.workspace_id, document_id)
+        assert updated is not None
+        payload_doc = row_document(updated) | {"chunks": updated["chunks"], "total_chunks": updated["chunks"]}
+    emit_event(p.workspace_id, "document", f"{updated['filename']} updated", "Folder or metadata changed", document_id=document_id)
+    return {"document": payload_doc}
+
+
 @router.delete("/api/documents/{document_id}", status_code=202)
 def delete_document(document_id: str, p: Principal = Depends(principal)) -> dict[str, Any]:
     with db() as connection:
@@ -130,6 +195,7 @@ def delete_document(document_id: str, p: Principal = Depends(principal)) -> dict
         if row is None:
             raise HTTPException(404, "Document not found")
         connection.execute("UPDATE documents SET deleted_at=?, status='processing' WHERE id=?", (now_ms(), document_id))
+        invalidate_folder_overview(connection, p.workspace_id, row["folder_id"])
         connection.execute("DELETE FROM chunks_fts WHERE document_id=? AND workspace_id=?", (document_id, p.workspace_id))
         connection.execute("UPDATE chunks SET superseded=1 WHERE document_id=?", (document_id,))
         connection.execute("DELETE FROM cache_entries WHERE workspace_id=?", (p.workspace_id,))

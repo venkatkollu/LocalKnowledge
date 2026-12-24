@@ -95,13 +95,15 @@ LAUNCHER="$HOME/.local/bin/localrag"
 cat > "$LAUNCHER" <<EOF
 #!/usr/bin/env bash
 # Launch Local KnowledgeOS (starts the server if needed and opens the browser).
-exec "$ROOT/start.sh" "\$@"
+exec "$ROOT/run.sh" "\$@"
 EOF
 chmod +x "$LAUNCHER"
 
 mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons"
 ICON="$HOME/.local/share/icons/localrag.png"
-if [ -f "$ROOT/docs/assets/Eco Knowledge Network Logo.png" ]; then
+if [ -f "$ROOT/docs/assets/localrag.png" ]; then
+  cp "$ROOT/docs/assets/localrag.png" "$ICON"
+elif [ -f "$ROOT/docs/assets/Eco Knowledge Network Logo.png" ]; then
   cp "$ROOT/docs/assets/Eco Knowledge Network Logo.png" "$ICON"
 fi
 for desktop_dir in "$HOME/.local/share/applications" "$HOME/Desktop"; do
@@ -114,9 +116,9 @@ Comment=Private, local-first knowledge workspace
 Exec=$LAUNCHER
 Path=$ROOT
 Icon=$ICON
-Terminal=false
+Terminal=true
 StartupNotify=false
-Categories=Office;Utility;
+Categories=Office;
 EOF
   chmod +x "$desktop_dir/localrag.desktop"
 done

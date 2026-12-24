@@ -23,11 +23,41 @@ request selects a single mode.
 from __future__ import annotations
 
 import re
+import threading
 import uuid
 from typing import Any
 
-from .retrieval import document_filter_clauses
+from .retrieval import database_identity, document_filter_clauses, retrieval_revision
 from .utils import now_ms, query_terms
+
+_ENTITY_CACHE: dict[tuple[str, str], tuple[int, list[tuple[str, str, str, str, int]]]] = {}
+_ENTITY_CACHE_LOCK = threading.Lock()
+_GRAPH_TOKEN_CACHE: dict[str, frozenset[str]] = {}
+_GRAPH_TOKEN_LOCK = threading.Lock()
+_GRAPH_TOKEN_MAX = 12000
+
+
+def _graph_tokens(chunk_id: str, text: str) -> frozenset[str]:
+    with _GRAPH_TOKEN_LOCK:
+        cached = _GRAPH_TOKEN_CACHE.get(chunk_id)
+    if cached is not None:
+        return cached
+    tokens = frozenset(token.casefold() for token in _WORD_RE.findall(text or ""))
+    with _GRAPH_TOKEN_LOCK:
+        if len(_GRAPH_TOKEN_CACHE) >= _GRAPH_TOKEN_MAX:
+            _GRAPH_TOKEN_CACHE.pop(next(iter(_GRAPH_TOKEN_CACHE)))
+        _GRAPH_TOKEN_CACHE[chunk_id] = tokens
+    return tokens
+
+_GRAPH_CHUNK_COLUMNS = (
+    "c.id, c.workspace_id, c.document_id, c.version, c.ordinal, c.text, "
+    "c.line_start, c.line_end, c.section, c.symbol, c.chunk_type, c.page_number, "
+    "c.start_offset, c.end_offset, c.tokens, c.superseded"
+)
+_GRAPH_DOC_COLUMNS = (
+    "d.filename, d.path, d.version AS document_version, "
+    "d.subject, d.semester, d.exam_year, d.exam_type"
+)
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[-'][A-Za-z0-9]+)*|\d+[A-Za-z][A-Za-z0-9]*")
 _HAS_DIGIT = re.compile(r"\d")
@@ -399,17 +429,35 @@ _SEED_LIMIT = 8
 _NEIGHBOR_LIMIT = 40
 
 
-def _match_seed_entities(connection: Any, workspace_id: str, question: str) -> list[dict[str, Any]]:
-    lowered = question.casefold()
-    tokens = {term.casefold() for term in query_terms(question)}
+def _cached_entities(connection: Any, workspace_id: str) -> list[tuple[str, str, str, str, int]]:
+    """Top entities for one workspace, reused until the graph changes."""
+    key = (database_identity(connection), workspace_id)
+    revision = retrieval_revision(connection)
+    with _ENTITY_CACHE_LOCK:
+        entry = _ENTITY_CACHE.get(key)
+        if entry is not None and entry[0] == revision:
+            return entry[1]
     rows = connection.execute(
         "SELECT id, name, norm, kind, mentions FROM kg_entities WHERE workspace_id=? "
         "ORDER BY mentions DESC LIMIT 5000",
         (workspace_id,),
     ).fetchall()
+    entities = [
+        (row["id"], row["name"], row["norm"], row["kind"], row["mentions"])
+        for row in rows
+    ]
+    with _ENTITY_CACHE_LOCK:
+        _ENTITY_CACHE[key] = (revision, entities)
+        if len(_ENTITY_CACHE) > 16:
+            _ENTITY_CACHE.pop(next(iter(_ENTITY_CACHE)))
+    return entities
+
+
+def _match_seed_entities(connection: Any, workspace_id: str, question: str) -> list[dict[str, Any]]:
+    lowered = question.casefold()
+    tokens = {term.casefold() for term in query_terms(question)}
     seeds: list[dict[str, Any]] = []
-    for row in rows:
-        norm = row["norm"]
+    for entity_id, name, norm, kind, mentions in _cached_entities(connection, workspace_id):
         if not norm or len(norm) < 2:
             continue
         if " " in norm or "-" in norm:
@@ -418,7 +466,7 @@ def _match_seed_entities(connection: Any, workspace_id: str, question: str) -> l
             matched = norm in tokens
         if matched:
             seeds.append(
-                {"id": row["id"], "name": row["name"], "kind": row["kind"], "mentions": row["mentions"], "weight": 1.0, "seed": True}
+                {"id": entity_id, "name": name, "kind": kind, "mentions": mentions, "weight": 1.0, "seed": True}
             )
             if len(seeds) >= _SEED_LIMIT:
                 break
@@ -552,7 +600,7 @@ def graph_retrieve(
     mark = ",".join("?" * len(shortlist_ids))
     rows_by_id: dict[str, Any] = {}
     for row in connection.execute(
-        "SELECT c.*, d.filename, d.path, d.version AS document_version FROM chunks c "
+        f"SELECT {_GRAPH_CHUNK_COLUMNS}, {_GRAPH_DOC_COLUMNS} FROM chunks c "
         f"JOIN documents d ON d.id=c.document_id WHERE c.id IN ({mark})",
         shortlist_ids,
     ):
@@ -565,7 +613,7 @@ def graph_retrieve(
         row = rows_by_id.get(chunk_id)
         if row is None:
             continue
-        text_tokens = {token.casefold() for token in _WORD_RE.findall(row["text"] or "")}
+        text_tokens = _graph_tokens(chunk_id, row["text"] or "")
         lexical = (len(terms & text_tokens) / len(terms)) if terms else 0.0
         graph_score = min(1.0, raw_score / top_score)
         candidates.append({
@@ -598,6 +646,10 @@ def graph_retrieve(
             "end_offset": row["end_offset"], "score": candidate["reranker_score"],
             "lexical_score": candidate["lexical_score"], "evidence_score": candidate["evidence_score"],
             "graph_score": candidate["graph_score"], "graph_entities": candidate["graph_entities"],
+            "subject": row["subject"] if "subject" in row.keys() else None,
+            "semester": row["semester"] if "semester" in row.keys() else None,
+            "exam_year": row["exam_year"] if "exam_year" in row.keys() else None,
+            "exam_type": row["exam_type"] if "exam_type" in row.keys() else None,
             "verification": "unverified",
         }
         for candidate in top

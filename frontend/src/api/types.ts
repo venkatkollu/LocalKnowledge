@@ -96,6 +96,10 @@ export interface RetrievalTrace {
   modeRequested?: RetrievalMode;
   graph?: GraphRetrieval;
   denseUsed?: boolean;
+  /** True when evidence was gathered from every document in scope. */
+  synthesis?: boolean;
+  folderId?: string;
+  folderName?: string;
 }
 
 export interface ChatResponse {
@@ -117,6 +121,50 @@ export interface ChatRequest {
   stream?: boolean;
   /** Hybrid, Graph, or fused retrieval. */
   retrievalMode?: RetrievalMode;
+  /** Restrict the question to one folder. */
+  folderId?: string;
+}
+
+/** Metadata extracted automatically from a paper or document. */
+export interface DocumentMetadata {
+  subject?: string | null;
+  semester?: string | null;
+  exam_year?: number | null;
+  year?: number | null;
+  exam_type?: string | null;
+  institution?: string | null;
+  course_code?: string | null;
+  summary?: string | null;
+  max_marks?: string | null;
+  duration?: string | null;
+  paper_like?: boolean;
+}
+
+/** A folder (notebook) that groups documents for scoped chat and overviews. */
+export interface Folder {
+  id: string;
+  name: string;
+  description?: string | null;
+  overview?: string | null;
+  overviewUpdatedAt?: number;
+  createdAt?: number;
+  updatedAt?: number;
+  documents: number;
+  chunks: number;
+}
+
+/** An overview generated for a folder or the whole workspace. */
+export interface FolderOverview {
+  folder?: Folder | null;
+  overview: string;
+  generatedBy: string;
+  documents: {
+    id: string;
+    filename: string;
+    metadata?: DocumentMetadata;
+    metadataLabel?: string;
+    chunks?: number;
+  }[];
 }
 
 /* ------------------------------------------------------------------ *
@@ -148,6 +196,18 @@ export interface KnowledgeDocument {
   updatedAt?: number;
   indexedAt?: number;
   version?: number;
+  /** Folder this document belongs to, when filed. */
+  folderId?: string;
+  /** Automatically extracted paper metadata (subject, semester, year, exam). */
+  metadata?: DocumentMetadata;
+  /** Compact display label such as "Physics · Semester 3 · 2022 · Mid 1". */
+  metadataLabel?: string;
+  subject?: string | null;
+  semester?: string | null;
+  examYear?: number | null;
+  examType?: string | null;
+  metadataSource?: string | null;
+  pages?: number | null;
   /** SHA-256 content hash used for change detection. */
   contentHash?: string;
   /** Parser / chunker / embedding identity recorded at index time. */
@@ -313,4 +373,81 @@ export interface ConfigEntry {
   hint?: string;
   /** Advanced values are grouped behind a disclosure. */
   advanced?: boolean;
+}
+
+/* ------------------------------------------------------------------ *
+ * Productivity workspace: notes, tasks, focus and habits
+ * ------------------------------------------------------------------ */
+
+export type NoteColor = "paper" | "rose" | "sage" | "lilac" | "sand" | "sky" | "blush";
+
+export interface NoteItem {
+  id: string;
+  title: string;
+  body: string;
+  tags: string[];
+  pinned: boolean;
+  color: NoteColor;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type TaskPriority = "high" | "med" | "low";
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  done: boolean;
+  dueDate: string | null;
+  priority: TaskPriority;
+  tag: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type FocusMode = "focus" | "short" | "long";
+
+export interface FocusSession {
+  id: string;
+  mode: FocusMode;
+  minutes: number;
+  endedAt: number;
+  day: string;
+}
+
+export interface Habit {
+  id: string;
+  name: string;
+  color: string;
+  days: Record<string, boolean>;
+  total: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WorkspaceSummary {
+  day: string;
+  notes: {
+    total: number;
+    pinned: number;
+    thisWeek: number;
+    recent: NoteItem[];
+  };
+  tasks: {
+    openToday: number;
+    overdue: number;
+    doneToday: number;
+    agenda: TaskItem[];
+  };
+  focus: {
+    todayMinutes: number;
+    todaySessions: number;
+    totalSessions: number;
+    streak: number;
+  };
+  habits: {
+    count: number;
+    doneToday: number;
+    bestStreak: number;
+  };
 }

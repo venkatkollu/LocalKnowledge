@@ -96,17 +96,17 @@ export function DocumentCard({
               {doc.chunks > 0 ? "Sync document" : "Index document"}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            {onRemoveDocument || onClearChunks && doc.chunks > 0 ? (
-              <>
-                <DropdownMenuItem onClick={() => onRemoveDocument?.(doc)}>
-                  <Trash2 className="size-3.5" />
-                  Remove document
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onClearChunks?.(doc)}>
-                  <Square className="size-3.5" />
-                  Clear chunks
-                </DropdownMenuItem>
-              </>
+            {onRemoveDocument ? (
+              <DropdownMenuItem onClick={() => onRemoveDocument(doc)}>
+                <Trash2 className="size-3.5" />
+                Remove document
+              </DropdownMenuItem>
+            ) : null}
+            {onClearChunks && doc.chunks > 0 ? (
+              <DropdownMenuItem onClick={() => onClearChunks(doc)}>
+                <Square className="size-3.5" />
+                Clear chunks
+              </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onCopyPath(doc)}>
@@ -120,6 +120,18 @@ export function DocumentCard({
       <p className="term-dim mt-1 truncate text-[10.5px]" title={`${doc.path}/${doc.filename}`}>
         {doc.path}
       </p>
+      {doc.metadataLabel ? (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {doc.metadataLabel.split(" · ").map((chip, index) => (
+            <span
+              key={`${chip}-${index}`}
+              className="rounded-full border border-border bg-background px-1.5 py-0.5 text-[9.5px] text-muted-foreground"
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
       <div className="mt-2 flex items-center gap-3 text-[11px]">
         <span className="flex items-baseline gap-1">

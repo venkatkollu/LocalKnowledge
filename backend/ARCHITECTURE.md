@@ -29,15 +29,29 @@ backend/
 ├── verification.py  # Claim splitting and deterministic entailment
 ├── cache.py         # Answer cache identity, lookup, store, eval guard
 ├── indexes.py       # Build/validate/evaluate/activate/rollback index lifecycle
-├── answering.py     # Metadata answers, small talk, retrieval-augmented answers
+├── answering.py     # Metadata answers, small talk, synthesis, retrieval-augmented answers
+├── folders.py       # Folder notebooks, scoped document ids and overviews
+├── metadata_extract.py # Exam-paper metadata and question extraction
+├── notes.py         # Notes CRUD, tags and search
+├── tasks.py         # Task CRUD and day counts
+├── focus.py         # Pomodoro focus sessions and stats
+├── habits.py        # Habit check-ins and streaks
+├── streaks.py       # Shared calendar-day streak helper
+├── workspace.py     # Dashboard summary across notes/tasks/focus/habits
 └── api/             # Thin HTTP routers grouped by resource
     ├── chat.py
     ├── documents.py
     ├── evaluations.py
+    ├── focus.py
+    ├── folders.py
     ├── graph.py       # catalog graph + /api/graphrag/stats and /api/graphrag/rebuild
+    ├── habits.py
     ├── indexes.py
     ├── models.py
-    └── system.py
+    ├── notes.py
+    ├── system.py
+    ├── tasks.py
+    └── workspace.py
 ```
 
 ## Dependency direction

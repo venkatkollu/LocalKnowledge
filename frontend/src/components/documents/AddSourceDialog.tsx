@@ -9,7 +9,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SUPPORTED_EXTENSIONS } from "@/lib/file-kind";
+import { SUPPORTED_ACCEPT, SUPPORTED_EXTENSIONS } from "@/lib/file-kind";
 import type { UploadItem } from "@/api/types";
 import { cn } from "@/lib/utils";
 import { Check, FolderOpen, GitBranch, Loader2, Upload, X } from "lucide-react";
@@ -80,9 +80,10 @@ export function AddSourceDialog({
   };
 
   const shortExtensions = SUPPORTED_EXTENSIONS.filter((ext) =>
-    ["pdf", "md", "txt", "py", "js", "ts", "json", "yaml", "csv", "sql", "go", "rs"].includes(
-      ext,
-    ),
+    [
+      "pdf", "docx", "pptx", "xlsx", "png", "jpg", "jpeg", "tiff", "webp",
+      "md", "txt", "csv", "html", "py", "js", "ts", "json", "yaml", "sql", "go", "rs",
+    ].includes(ext),
   );
 
   return (
@@ -133,7 +134,8 @@ export function AddSourceDialog({
                 {dragging ? "Drop files here" : "Drop files here"}
               </p>
               <p className="term-dim mt-1 text-[11px] leading-5">
-                Upload documents to your local knowledge base
+                Upload PDF, Word, Excel, PowerPoint (including image-only slides),
+                images and text. OCR runs automatically on scans and pictures.
               </p>
               <p className="term-dim mt-2 text-[10.5px]">
                 {shortExtensions.map((ext) => ext.toUpperCase()).join(" • ")} …
@@ -142,6 +144,7 @@ export function AddSourceDialog({
                 ref={inputRef}
                 type="file"
                 multiple
+                accept={SUPPORTED_ACCEPT}
                 className="hidden"
                 onChange={(event) => {
                   handleFiles(Array.from(event.target.files ?? []));

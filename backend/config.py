@@ -122,7 +122,18 @@ ALLOW_HASH_EMBEDDING_FALLBACK = os.getenv("KNOWLEDGEOS_ALLOW_HASH_EMBEDDING_FALL
 
 
 
-ABSTAIN_THRESHOLD = float(os.getenv("KNOWLEDGEOS_ABSTAIN_THRESHOLD", "0.6"))
+ABSTAIN_THRESHOLD = float(os.getenv("KNOWLEDGEOS_ABSTAIN_THRESHOLD", "0.35"))
+
+
+# Folder/workspace synthesis: gather evidence across every document in scope
+# and give the model a larger budget for grouped comparisons and exam analysis.
+SYNTHESIS_CONTEXT_CHARS = int(os.getenv("KNOWLEDGEOS_SYNTHESIS_CONTEXT_CHARS", "18000"))
+
+
+SYNTHESIS_MAX_DOCS = int(os.getenv("KNOWLEDGEOS_SYNTHESIS_MAX_DOCS", "80"))
+
+
+SYNTHESIS_ANSWER_TOKENS = int(os.getenv("KNOWLEDGEOS_SYNTHESIS_ANSWER_TOKENS", "2048"))
 
 
 
@@ -165,6 +176,7 @@ INJECTION_PATTERNS = [
 INGEST_EXTENSIONS = {
     "pdf", "md", "txt", "py", "js", "ts", "tsx", "jsx", "json", "yaml", "yml", "csv", "sql", "go", "rs",
     "html", "htm", "css", "xml", "log", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "tif", "tiff",
+    "webp", "bmp", "gif", "ppt", "doc", "xls",
 }
 
 
@@ -215,7 +227,7 @@ class Settings:
         self.local_bge_model = LOCAL_BGE_MODEL
         self.local_bge_auto_load = LOCAL_BGE_AUTO_LOAD
         self.allow_hash_embedding_fallback = ALLOW_HASH_EMBEDDING_FALLBACK
-        self.abstain_threshold = float(os.getenv("KNOWLEDGEOS_ABSTAIN_THRESHOLD", "0.6"))
+        self.abstain_threshold = float(os.getenv("KNOWLEDGEOS_ABSTAIN_THRESHOLD", "0.35"))
         self.allow_anonymous = os.getenv("KNOWLEDGEOS_ALLOW_ANONYMOUS", "true").lower() in {"1", "true", "yes"}
         auth_secret_value = load_or_create_secret(
             "KNOWLEDGEOS_AUTH_SECRET",

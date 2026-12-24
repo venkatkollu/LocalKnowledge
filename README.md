@@ -21,6 +21,8 @@ OpenAI-compatible providers are optional.
 
 ## Highlights
 
+- **Productivity workspace.** A shared shell adds a **Dashboard** (quick capture, today's agenda, recent notes, focus and habit stats), **Notes** (markdown editor with tags, colors, pin, preview and autosave), **Tasks** (due dates, priorities, filter groups), a weekly **Calendar** of tasks and focus sessions, a Pomodoro **Focus timer** with session log, and **Habits** with 7-day check-ins and streaks. Press **Ctrl/⌘ K** for the command palette and **G** then **D/N/T/C/F/H/K/A** to jump between pages. Everything persists in the same local SQLite database.
+- **Folders and exam-paper tools.** Notebook-style folders group documents; folder-scoped chat, folder and workspace overviews, drag-and-drop uploads, automatic exam metadata (subject, semester, year, paper type), extracted questions and cross-paper synthesis use the same UI style.
 - **Local document ingestion** for Markdown, text, PDF, Word, Excel, PowerPoint, CSV, source code, JSON, YAML, SQL, HTML, CSS, XML, logs, images (OCR), local folders, and shallow HTTPS Git clones. Scanned PDF pages fall back to OCR when tesseract and poppler are installed. <br><img src="docs/screenshots/doc-ingestion.png" width="200" alt="Document ingestion interface">
 - **Hybrid retrieval** combining SQLite FTS5/BM25, dense cosine similarity, reciprocal-rank fusion, and a local reranking heuristic. Retrieval is scoped to the active index and to document/filename/extension filters before scoring.
 - **Graph RAG and selectable retrieval modes.** Ingestion extracts entities (models, acronyms, techniques, topics) and co-occurrence relations into local SQLite tables. Each question can use `auto`, `hybrid`, `graph`, or `hybrid_graph`; the UI has a retrieval-mode selector next to the prompt. Graph-only queries skip the embedding call entirely.
@@ -183,7 +185,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 localrag            # or the Start Menu shortcut "Local KnowledgeOS"
 ```
 
-The installers create `.venv`, install `backend/requirements.txt`, build and install the Rust core when Cargo is available, build `frontend/dist`, and add a launcher (`~/.local/bin/localrag` + applications entry on Linux, `%USERPROFILE%\bin\localrag.cmd` + Start Menu shortcut on Windows). Use `--no-rust` / `-NoRust` to skip the Rust build. On Windows, OCR uses RapidOCR with no extra binary; install Ollama from ollama.com for local embeddings.
+The installers create `.venv`, install `backend/requirements.txt`, build and install the Rust core when Cargo is available, build `frontend/dist`, and add a launcher (`~/.local/bin/localrag` + Desktop and application menu entries on Linux, `%USERPROFILE%\bin\localrag.cmd` + Desktop and Start Menu shortcuts on Windows). Use `--no-rust` / `-NoRust` to skip the Rust build. On Windows, OCR uses RapidOCR with no extra binary; install Ollama from ollama.com for local embeddings.
+
+Without installing, you can also double-click the launcher in this folder: `LocalKnowledgeOS.desktop` on Linux (choose **Allow Launching** if the file manager asks) or `LocalKnowledgeOS.cmd` on Windows. On first start, grant execute permission to the desktop file with `chmod +x LocalKnowledgeOS.desktop`. Each click starts the app if needed and opens it in your browser.
 
 ### Docker Compose (recommended)
 
@@ -218,7 +222,7 @@ docker compose -f docker/docker-compose.yml -f docker/docker-compose.gpu.yml up 
 
 ### Local development
 
-Fastest start: `./start.sh` starts Ollama (if installed), the backend, and the built UI on http://127.0.0.1:8000, and opens the browser. Run it again to reuse the running app; `./start.sh stop` stops it. `./start.sh --dev` runs the Vite dev server instead. `run.sh` and `start-all.sh` are aliases for `start.sh`.
+Fastest start: `./run.sh` starts Ollama (if installed), the backend on http://127.0.0.1:8000, and the frontend on http://127.0.0.1:5173, and opens the browser. Run it again to reuse the running app; `./run.sh stop` stops both servers, and `./run.sh status` shows what is running. `./run.sh --prod` serves the built UI and the API from one port (8000). On Linux, double-click `LocalKnowledgeOS.desktop`; on Windows, double-click `LocalKnowledgeOS.cmd` (or run `.\run.ps1`). Both start the app and open the browser.
 
 Requirements: Node.js 22+, npm, Python 3.11+, and Ollama for local embeddings. Image and scanned-PDF OCR additionally require the `tesseract` binary (and `poppler` for PDF rendering); without them those files index with no extracted text.
 
@@ -255,10 +259,11 @@ KNOWLEDGEOS_OLLAMA_AUTO_PULL=false \
 2. Watch the sync queue as content moves through parsing, chunking, embedding, indexing, and validation.
 3. Open **Indexes** to create and build a candidate revision, then validate and activate it.
 4. Ask a question from **Ask Knowledge**. Answers stream with citations and evidence metadata.
-5. Use **Activity**, **Performance**, and **Evaluations** to inspect traces, latency, retrieval quality, and feedback.
+5. Open **Dashboard**, **Notes**, **Tasks**, **Calendar**, **Focus timer**, and **Habits** to plan work alongside your documents. Notes and tasks can be captured from the dashboard in one line (`/t ` or `todo:` adds a task for today).
+6. Use **Activity**, **Performance**, and **Evaluations** to inspect traces, latency, retrieval quality, and feedback.
 - **Sync queue** to watch content move through parsing, chunking, embedding, indexing, and validation.
 - **Doc ingestion** to add files, a local folder, or a shallow HTTPS Git repository.
-6. Configure local or OpenAI-compatible generation and embedding providers from **Models**.
+7. Configure local or OpenAI-compatible generation and embedding providers from **Settings → Models**.
 
 ## Architecture
 
@@ -293,6 +298,11 @@ SQLite runs in WAL mode and stores metadata, jobs, chunks, FTS5 records, vectors
 | `KNOWLEDGEOS_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama endpoint |
 | `KNOWLEDGEOS_OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Local embedding model |
 | `KNOWLEDGEOS_MAX_ANSWER_TOKENS` | `1024` | Generation output limit |
+| `KNOWLEDGEOS_ABSTAIN_THRESHOLD` | `0.35` | Minimum evidence score before answering |
+| `KNOWLEDGEOS_LLM_METADATA` | `auto` | LLM refinement of exam-paper metadata (`off` disables) |
+| `KNOWLEDGEOS_SYNTHESIS_CONTEXT_CHARS` | `18000` | Evidence budget for cross-paper synthesis |
+| `KNOWLEDGEOS_SYNTHESIS_MAX_DOCS` | `80` | Maximum documents considered by synthesis |
+| `KNOWLEDGEOS_SYNTHESIS_ANSWER_TOKENS` | `2048` | Output limit for synthesis answers |
 | `KNOWLEDGEOS_ROUTER_LLM` | `auto` | Enable the LLM routing fallback |
 | `KNOWLEDGEOS_WORKERS` | `4` | Ingestion thread-pool size |
 | `KNOWLEDGEOS_ALLOW_ANONYMOUS` | `true` | Allow local requests without bearer auth |
@@ -330,14 +340,22 @@ See [`.env.example`](./.env.example) and [`.env.docker.example`](./.env.docker.e
 .
 ├── backend/
 │   ├── main.py                 # Thin FastAPI app assembler (+ built UI static mount)
-│   ├── api/                    # Resource routers (chat, documents, graph, indexes, models, evaluations, system)
+│   ├── api/                    # Resource routers (chat, documents, folders, notes, tasks, focus, habits, workspace, graph, indexes, models, evaluations, system)
+│   ├── notes.py, tasks.py      # Productivity workspace domains
+│   ├── focus.py, habits.py, streaks.py, workspace.py
+│   ├── folders.py              # Notebook folders, scoped documents and overviews
+│   ├── metadata_extract.py     # Exam-paper metadata and question extraction
 │   ├── graphrag.py             # Entity extraction, graph storage, Graph RAG retrieval + fusion
 │   ├── fastcore.py             # Rust core loader with NumPy/Python fallbacks
 │   ├── ocr.py                  # Tesseract / RapidOCR adapters
 │   ├── config.py, db.py, …     # Domain modules (see backend/ARCHITECTURE.md)
 │   ├── requirements.txt        # Python dependencies
-│   └── run.sh                  # Backend launcher
+│   └── run.sh                  # Backend-only launcher (manual use)
 ├── rust/localrag-core/         # PyO3 compute core (cosine + lexical scoring)
+├── run.sh                      # Single launcher for Linux (dev + prod)
+├── run.ps1                     # Windows launcher (built UI + API)
+├── LocalKnowledgeOS.desktop    # Linux clickable launcher
+├── LocalKnowledgeOS.cmd        # Windows clickable launcher
 ├── install.sh                  # Linux installer + launcher
 ├── install.ps1                 # Windows installer + launcher/shortcut
 ├── frontend/
@@ -345,7 +363,7 @@ See [`.env.example`](./.env.example) and [`.env.docker.example`](./.env.docker.e
 │   │   ├── api/                    # Typed API clients and domain types
 │   │   ├── components/             # Chat, documents, indexes, shell, and UI primitives
 │   │   │   └── graph/              # Catalog graph canvas, inspector, and selection types
-│   │   ├── pages/                  # Workspace routes (Ask, Documents, Graph, Indexes, …)
+│   │   ├── pages/                  # Workspace routes (Ask, Dashboard, Notes, Tasks, Calendar, Focus, Habits, Folders, Documents, Graph, …)
 │   │   └── hooks/                  # Health, documents, auth, and telemetry
 │   ├── package.json
 │   ├── tsconfig.json

@@ -30,7 +30,7 @@ export interface DocumentsController {
   syncOne: (doc: KnowledgeDocument) => void;
   indexOne: (doc: KnowledgeDocument) => void;
   syncAll: () => void;
-  addFiles: (files: File[]) => void;
+  addFiles: (files: File[], folderId?: string) => void;
   addFolder: (path: string) => Promise<{ ok: boolean; message: string }>;
   addGit: (input: GitSourceRequest) => Promise<{ ok: boolean; message: string }>;
   clearUploads: () => void;
@@ -60,7 +60,10 @@ export function useDocuments(): DocumentsController {
       setDocuments(nextDocuments);
       setChanges(nextChanges);
       setJobs((current) => {
-        const merged = [...nextJobs, ...current];
+        // Keep only jobs that are still running plus the freshest server list;
+        // terminal jobs must not stay in state forever after a refresh.
+        const live = current.filter((job) => job.status === "queued" || job.status === "running");
+        const merged = [...nextJobs, ...live];
         return merged.filter((job, index, items) => items.findIndex((item) => item.id === job.id) === index);
       });
       setError(null);
@@ -109,15 +112,15 @@ export function useDocuments(): DocumentsController {
   const indexOne = useCallback((doc: KnowledgeDocument) => void queue(indexDocument(doc.id), `Index queued for ${doc.filename}`), [queue]);
   const syncAll = useCallback(() => void queue(syncDocuments(), "Sync queued"), [queue]);
 
-  const addFiles = useCallback(async (files: File[]) => {
+  const addFiles = useCallback(async (files: File[], folderId?: string) => {
     if (files.length === 0) return;
     const items = files.map((file, index) => ({ id: `${file.name}-${index}-${Date.now()}`, name: file.name, sizeBytes: file.size, status: "uploading" as const }));
     setUploads(items);
     try {
-      const result = await uploadDocuments(files);
+      const result = await uploadDocuments(files, undefined, folderId);
       setUploads(items.map((item) => ({ ...item, status: "done" })));
       setJobs((current) => [...current, ...result.jobs]);
-      toast(`Queued ${result.accepted.length} file${result.accepted.length === 1 ? "" : "s"}`);
+      toast(`Queued ${result.accepted.length} file${result.accepted.length === 1 ? "" : "s"}${folderId ? " in folder" : ""}`);
       refresh();
     } catch (value) {
       setUploads(items.map((item) => ({ ...item, status: "failed", error: value instanceof Error ? value.message : "Upload failed" })));

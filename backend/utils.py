@@ -55,8 +55,10 @@ def language_for(name: str) -> str:
         "ts": "TypeScript", "tsx": "TSX", "jsx": "JSX", "json": "JSON",
         "yaml": "YAML", "yml": "YAML", "csv": "CSV", "sql": "SQL",
         "go": "Go", "rs": "Rust", "pdf": "PDF", "html": "HTML", "htm": "HTML",
-        "docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint", "png": "Image",
+        "docx": "Word", "doc": "Word", "xlsx": "Excel", "xls": "Excel",
+        "pptx": "PowerPoint", "ppt": "PowerPoint", "png": "Image",
         "jpg": "Image", "jpeg": "Image", "tif": "Image", "tiff": "Image",
+        "webp": "Image", "bmp": "Image", "gif": "Image",
     }.get(ext, ext.upper() if ext else "Document")
 
 

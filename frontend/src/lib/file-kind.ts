@@ -34,6 +34,17 @@ const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   scss: "CSS",
   sql: "SQL",
   sh: "Shell",
+  docx: "Word",
+  xlsx: "Excel",
+  pptx: "PowerPoint",
+  png: "Image",
+  jpg: "Image",
+  jpeg: "Image",
+  tif: "Image",
+  tiff: "Image",
+  webp: "Image",
+  bmp: "Image",
+  gif: "Image",
 };
 
 export function languageFor(filename: string): string {
@@ -59,7 +70,34 @@ export const SUPPORTED_EXTENSIONS = [
   "go",
   "rs",
   "pdf",
+  "docx",
+  "xlsx",
+  "pptx",
+  "png",
+  "jpg",
+  "jpeg",
+  "tiff",
+  "tif",
+  "webp",
+  "bmp",
+  "gif",
 ] as const;
+
+/** Value for the file picker accept attribute. */
+export const SUPPORTED_ACCEPT = [
+  ...SUPPORTED_EXTENSIONS,
+  "md",
+  "markdown",
+  "txt",
+  "htm",
+  "xml",
+  "log",
+  "yml",
+  "tsx",
+  "jsx",
+]
+  .map((ext) => `.${ext}`)
+  .join(",");
 
 /** Best-effort programming language for the light syntax highlighter. */
 export function codeLanguageFor(filename: string): string {

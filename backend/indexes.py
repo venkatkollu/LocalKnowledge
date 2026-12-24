@@ -15,6 +15,7 @@ from . import providers
 from .auth import Principal
 from .cache import _set_eval_active
 from .db import db
+from .fastcore import embedding_blob
 from .providers import choose_provider, embedding_identity
 from .retrieval import retrieve
 from .utils import json_dumps, now_ms, route_query
@@ -167,16 +168,16 @@ def index_action(index_id: str, action: str, p: Principal) -> dict[str, Any]:
                 connection.execute("DELETE FROM index_chunk_embeddings WHERE index_id=?", (index_id,))
             for chunk_id, vector in computed:
                 connection.execute(
-                    "INSERT OR REPLACE INTO index_chunk_embeddings(index_id, workspace_id, chunk_id, embedding_json, model) VALUES (?, ?, ?, ?, ?)",
-                    (index_id, p.workspace_id, chunk_id, json_dumps(vector), model_identity),
+                    "INSERT OR REPLACE INTO index_chunk_embeddings(index_id, workspace_id, chunk_id, embedding_json, embedding_blob, model) VALUES (?, ?, ?, ?, ?, ?)",
+                    (index_id, p.workspace_id, chunk_id, json_dumps(vector), embedding_blob(vector), model_identity),
                 )
                 if recompute_all:
                     # A provider change is a corpus re-embed, not just a new
                     # index. Keep the corpus in the new space so unscoped
                     # retrieval and later ingestion stay consistent.
                     connection.execute(
-                        "UPDATE chunks SET embedding_json=? WHERE id=? AND workspace_id=?",
-                        (json_dumps(vector), chunk_id, p.workspace_id),
+                        "UPDATE chunks SET embedding_json=?, embedding_blob=? WHERE id=? AND workspace_id=?",
+                        (json_dumps(vector), embedding_blob(vector), chunk_id, p.workspace_id),
                     )
             if recompute_all:
                 connection.execute(
@@ -348,8 +349,8 @@ def refresh_index_membership(connection: sqlite3.Connection, workspace_id: str, 
         (index_id, workspace_id, index_identity, index_identity),
     ).rowcount
     connection.execute(
-        "INSERT OR IGNORE INTO index_chunk_embeddings(index_id, workspace_id, chunk_id, embedding_json, model) "
-        "SELECT ic.index_id, ic.workspace_id, ic.chunk_id, c.embedding_json, COALESCE(i.embedding, 'unknown') "
+        "INSERT OR IGNORE INTO index_chunk_embeddings(index_id, workspace_id, chunk_id, embedding_json, embedding_blob, model) "
+        "SELECT ic.index_id, ic.workspace_id, ic.chunk_id, c.embedding_json, c.embedding_blob, COALESCE(i.embedding, 'unknown') "
         "FROM index_chunks ic JOIN chunks c ON c.id=ic.chunk_id "
         "JOIN documents d ON d.id=c.document_id JOIN index_versions i ON i.id=ic.index_id "
         "WHERE ic.index_id=? AND c.embedding_json IS NOT NULL "

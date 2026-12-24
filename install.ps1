@@ -89,37 +89,56 @@ elseif (-not (Test-Path $distIndex)) {
     throw "frontend\dist is missing. Re-run without -NoFrontendBuild."
 }
 
-Write-Host "[5/5] Creating launcher and Start Menu shortcut"
+Write-Host "[5/5] Creating launcher and shortcuts"
 $launcherDir = Join-Path $env:USERPROFILE "bin"
 New-Item -ItemType Directory -Force -Path $launcherDir | Out-Null
 $launcherPath = Join-Path $launcherDir "localrag.cmd"
 $launcher = @"
 @echo off
 cd /d "$Root"
-set PYTHONPATH=
-set PYTHONHOME=
-if "%KNOWLEDGEOS_DATA_DIR%"=="" set KNOWLEDGEOS_DATA_DIR=$Root\data
-if "%KNOWLEDGEOS_PORT%"=="" set KNOWLEDGEOS_PORT=8000
-"$VenvPython" -m uvicorn backend.main:app --app-dir "$Root" --host 127.0.0.1 --port %KNOWLEDGEOS_PORT%
+powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\run.ps1" %*
+if errorlevel 1 pause
 "@
 Set-Content -Path $launcherPath -Value $launcher -Encoding ASCII
 
+$iconPath = Join-Path $Root "docs\assets\localrag.ico"
+$iconDir = Join-Path $env:LOCALAPPDATA "LocalKnowledgeOS"
+if (Test-Path $iconPath) {
+    New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
+    Copy-Item -Path $iconPath -Destination (Join-Path $iconDir "localrag.ico") -Force
+    $iconPath = Join-Path $iconDir "localrag.ico"
+}
+
+$shortcutDirs = @(
+    (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"),
+    (Join-Path $env:USERPROFILE "Desktop")
+)
 try {
-    $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
-    New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
     $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut((Join-Path $startMenu "Local KnowledgeOS.lnk"))
-    $shortcut.TargetPath = $launcherPath
-    $shortcut.WorkingDirectory = $Root
-    $shortcut.Description = "Local KnowledgeOS"
-    $shortcut.Save()
 }
 catch {
-    Write-Host "Could not create the Start Menu shortcut: $($_.Exception.Message)"
+    Write-Host "Could not create shortcuts: $($_.Exception.Message)"
+    $shell = $null
+}
+if ($shell) {
+    foreach ($dir in $shortcutDirs) {
+        try {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $shortcut = $shell.CreateShortcut((Join-Path $dir "Local KnowledgeOS.lnk"))
+            $shortcut.TargetPath = $launcherPath
+            $shortcut.WorkingDirectory = $Root
+            $shortcut.Description = "Local KnowledgeOS"
+            if (Test-Path $iconPath) { $shortcut.IconLocation = "$iconPath,0" }
+            $shortcut.Save()
+        }
+        catch {
+            Write-Host "Could not create shortcut in ${dir}: $($_.Exception.Message)"
+        }
+    }
 }
 
 Write-Host ""
-Write-Host "Installed. Start with: localrag   (or the Start Menu shortcut)"
-Write-Host "Then open http://127.0.0.1:8000"
+Write-Host "Installed. Start with: localrag, the Desktop icon, or the Start Menu shortcut"
+Write-Host "The launcher starts the server and opens http://127.0.0.1:8000 in your browser."
 Write-Host "Optional: install Ollama from https://ollama.com and run 'ollama pull nomic-embed-text' for local embeddings."
 Write-Host "OCR: RapidOCR (PP-OCRv6 small) is installed with the Python dependencies and needs no extra binary."

@@ -3,10 +3,16 @@
 ## 🚀 Easiest Way (local, no Docker)
 
 ```bash
-./start.sh
+./run.sh
 ```
 
-One script starts Ollama (if installed), the backend, and the built UI, then opens http://127.0.0.1:8000 in your browser. Run it again to just reopen the app; `./start.sh stop` stops it. You can also double-click **Local KnowledgeOS** on the Desktop or in the application menu. `run.sh` and `start-all.sh` now forward to `start.sh`.
+One script starts Ollama (if installed), the backend on http://127.0.0.1:8000, and the frontend on http://127.0.0.1:5173, then opens the frontend in your browser. Run it again to just reopen the app; `./run.sh stop` stops both servers, and `./run.sh status` shows what is running. `./run.sh --prod` serves the built UI and the API from one port (8000) instead.
+
+You can also click a launcher instead of typing:
+
+- **Linux:** double-click `LocalKnowledgeOS.desktop` in this folder (choose **Allow Launching** if the file manager asks). Run `chmod +x LocalKnowledgeOS.desktop` once if needed.
+- **Windows:** double-click `LocalKnowledgeOS.cmd` in this folder. It runs `run.ps1`, starts the server, and opens the browser.
+- After `./install.sh` or `install.ps1`, the **Local KnowledgeOS** icons are also on the Desktop and in the application menu / Start Menu.
 
 ### Docker
 
@@ -46,19 +52,16 @@ npm run dev
 
 ## 🎯 Quick Start Script
 
-Two scripts available, both run from the repository root:
+One script runs from the repository root:
 
-### Option A: `run.sh` (simple, all-in-one)
 ```bash
-./run.sh
+./run.sh            # start backend (8000) + frontend (5173) and open the browser
+./run.sh --no-open  # start both servers without opening the browser
+./run.sh --prod     # serve the built UI and the API from port 8000 only
+./run.sh status     # show whether the backend and frontend are running
+./run.sh stop       # stop the backend and frontend
 ```
-Starts the backend and frontend, and Ollama when it is already installed.
 
-### Option B: `start-all.sh` (comprehensive)
-```bash
-./start-all.sh
-```
-Adds dependency checks, readiness polling and service cleanup.
 
 ---
 
@@ -104,8 +107,10 @@ npm run dev  # Check console for errors
 ├── 📁 frontend/             # React/Vite UI
 │   └── src/
 ├── 📁 docker/               # Docker compose
-├── 📄 run.sh                # Quick start script
-├── 📄 start-all.sh          # Full featured start script
+├── 📄 run.sh                # Single launcher for Linux: backend + frontend
+├── 📄 run.ps1               # Windows launcher: built UI + API
+├── 📄 LocalKnowledgeOS.desktop  # Linux clickable launcher
+├── 📄 LocalKnowledgeOS.cmd      # Windows clickable launcher
 └── 📄 START.md              # This file
 ```
 
@@ -130,7 +135,11 @@ The backend engine is split into cohesive modules under `backend/`:
 | `verification.py` | Claim splitting and lexical entailment |
 | `cache.py` | Answer cache identity, lookup and storage |
 | `indexes.py` | Index build/validate/evaluate/activate/rollback |
-| `answering.py` | Metadata, conversational and grounded answers |
+| `answering.py` | Metadata, conversational, synthesis and grounded answers |
+| `folders.py`, `metadata_extract.py` | Folder notebooks, scoped overviews and exam-paper metadata |
+| `notes.py`, `tasks.py` | Notes and task domains (workspace-scoped CRUD) |
+| `focus.py`, `habits.py`, `streaks.py` | Focus sessions, habit check-ins and streak calculation |
+| `workspace.py` | One-call dashboard summary |
 | `api/` | Thin HTTP routers grouped by resource |
 
 See `backend/ARCHITECTURE.md` for dependency rules and the request flow.

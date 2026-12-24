@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Local KnowledgeOS
+Comment=Start Local KnowledgeOS and open it in the browser
+Exec=bash -c "exec \"\$(dirname \"\$0\")/run.sh\" \"\$@\"" %k
+Terminal=true
+StartupNotify=false
+Categories=Office;
+Icon=localrag

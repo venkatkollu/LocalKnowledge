@@ -5,8 +5,10 @@ import csv
 import os
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from html import unescape
 from pathlib import Path
+from typing import Any
 
 from .utils import extension
 
@@ -163,6 +165,29 @@ def _pdf_document(path: Path) -> ExtractedDocument:
 
 
 
+def _ocr_embedded_images(blobs: list[bytes]) -> list[str]:
+    """OCR unique embedded images, skipping formats no OCR engine can read."""
+    import hashlib
+
+    from .ocr import ocr_engine, ocr_images
+
+    if not blobs or ocr_engine() is None:
+        return []
+    seen: set[str] = set()
+    unique: list[bytes] = []
+    for blob in blobs:
+        if not blob or len(blob) < 256:
+            continue
+        digest = hashlib.sha1(blob).hexdigest()
+        if digest in seen:
+            continue
+        seen.add(digest)
+        unique.append(blob)
+    if not unique:
+        return []
+    return [text.strip() for text in ocr_images(unique) if text and text.strip()]
+
+
 def _docx_document(path: Path) -> ExtractedDocument:
     try:
         from docx import Document as DocxDocument
@@ -196,11 +221,26 @@ def _docx_document(path: Path) -> ExtractedDocument:
                         rows.append("| " + " | ".join(cells) + " |")
                 if rows:
                     builder.add("\n".join(rows))
+        # Images in a DOCX (scanned pages, diagram-only notes) carry text that
+        # paragraph extraction cannot see. OCR them when an engine exists.
+        image_blobs: list[bytes] = []
+        for rel in document.part.rels.values():
+            if "image" not in (rel.reltype or ""):
+                continue
+            try:
+                image_blobs.append(rel.target_part.blob)
+            except Exception:
+                continue
+        ocr_texts = _ocr_embedded_images(image_blobs)
+        for text in ocr_texts:
+            builder.add(text)
         properties = document.core_properties
+        parser = f"docx+ocr:{len(ocr_texts)}" if ocr_texts else "docx-v1"
         return ExtractedDocument(
             text=builder.text(),
             title=(properties.title or "").strip() or None,
             author=(properties.author or "").strip() or None,
+            parser=parser,
         )
     except Exception:
         return ExtractedDocument(text="")
@@ -230,6 +270,60 @@ def _xlsx_document(path: Path) -> ExtractedDocument:
 
 
 
+def _pptx_iter_shapes(shapes: Any) -> Any:
+    """Walk shapes recursively so grouped pictures and text are not skipped."""
+    try:
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
+    except Exception:
+        MSO_SHAPE_TYPE = None  # type: ignore[assignment]
+    for shape in shapes:
+        if MSO_SHAPE_TYPE is not None and getattr(shape, "shape_type", None) == MSO_SHAPE_TYPE.GROUP:
+            try:
+                yield from _pptx_iter_shapes(shape.shapes)
+                continue
+            except Exception:
+                pass
+        yield shape
+
+
+def _pptx_shape_image(shape: Any) -> bytes | None:
+    """Return the picture bytes of a picture shape or picture-filled shape."""
+    try:
+        if getattr(shape, "shape_type", None) == 13:  # MSO_SHAPE_TYPE.PICTURE
+            return shape.image.blob
+    except Exception:
+        pass
+    try:
+        from pptx.enum.dml import MSO_FILL
+
+        fill = getattr(shape, "fill", None)
+        if fill is not None and fill.type == MSO_FILL.PICTURE:
+            return fill.picture.image.blob
+    except Exception:
+        pass
+    # Placeholders holding an image are exposed via the picture API too.
+    try:
+        image = getattr(shape, "image", None)
+        if image is not None:
+            return image.blob
+    except Exception:
+        return None
+    return None
+
+
+def _pptx_alt_text(shape: Any) -> str | None:
+    try:
+        element = shape._element
+        candidates = element.xpath(".//p:cNvPr/@descr") if hasattr(element, "xpath") else []
+        for value in candidates:
+            cleaned = str(value).strip()
+            if cleaned:
+                return cleaned
+    except Exception:
+        pass
+    return None
+
+
 def _pptx_document(path: Path) -> ExtractedDocument:
     try:
         from pptx import Presentation
@@ -238,9 +332,12 @@ def _pptx_document(path: Path) -> ExtractedDocument:
     except Exception:
         return ExtractedDocument(text="")
     builder = _TextBuilder()
+    ocr_blocks = 0
+    seen_images: set[str] = set()
     for number, slide in enumerate(presentation.slides, start=1):
         blocks: list[str] = []
-        for shape in slide.shapes:
+        image_blobs: list[bytes] = []
+        for shape in _pptx_iter_shapes(slide.shapes):
             if getattr(shape, "has_text_frame", False) and shape.has_text_frame:
                 value = shape.text_frame.text.strip()
                 if value:
@@ -250,15 +347,42 @@ def _pptx_document(path: Path) -> ExtractedDocument:
                     cells = [cell.text.strip() for cell in row.cells]
                     if any(cells):
                         blocks.append("| " + " | ".join(cells) + " |")
+            blob = _pptx_shape_image(shape)
+            if blob:
+                import hashlib
+
+                digest = hashlib.sha1(blob).hexdigest()
+                if digest not in seen_images:
+                    seen_images.add(digest)
+                    image_blobs.append(blob)
+            alt = _pptx_alt_text(shape)
+            if alt and re.fullmatch(r"[\w.\- ]+\.(?:png|jpe?g|gif|bmp|tiff?|emf|wmf|svg)", alt, re.I):
+                alt = None
+            if alt and not (getattr(shape, "has_text_frame", False) and shape.has_text_frame and shape.text_frame.text.strip()):
+                blocks.append(alt)
+        # Slides that are just a picture (a common way to build PPTs from
+        # scans or exported pages) only yield text through OCR.
+        if image_blobs:
+            for text in _ocr_embedded_images(image_blobs):
+                blocks.append(text)
+                ocr_blocks += 1
+        try:
+            notes = slide.notes_slide.notes_text_frame.text.strip()
+            if notes:
+                blocks.append("Notes: " + notes)
+        except Exception:
+            pass
         if blocks:
             builder.add("\n\n".join(blocks), number)
     properties = presentation.core_properties
+    parser = f"pptx+ocr:{ocr_blocks}" if ocr_blocks else "pptx-v1"
     return ExtractedDocument(
         text=builder.text(),
         pages=len(presentation.slides),
         title=(properties.title or "").strip() or None,
         author=(properties.author or "").strip() or None,
         page_spans=builder.spans,
+        parser=parser,
     )
 
 
@@ -307,9 +431,52 @@ def _image_document(path: Path) -> ExtractedDocument:
 
 
 
+def _convert_legacy_office(path: Path, target: str) -> Path | None:
+    """Convert legacy .ppt/.doc/.xls with LibreOffice when it is installed."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    binary = shutil.which("soffice") or shutil.which("libreoffice")
+    if not binary:
+        return None
+    outdir = Path(tempfile.mkdtemp(prefix="knowledgeos-office-"))
+    try:
+        subprocess.run(
+            [binary, "--headless", "--convert-to", target, "--outdir", str(outdir), str(path)],
+            check=True,
+            capture_output=True,
+            timeout=180,
+        )
+    except (OSError, subprocess.SubprocessError):
+        shutil.rmtree(outdir, ignore_errors=True)
+        return None
+    matches = sorted(outdir.glob(f"*.{target}"))
+    if not matches:
+        shutil.rmtree(outdir, ignore_errors=True)
+        return None
+    return matches[0]
+
+
 def extract_document(path: Path, name: str) -> ExtractedDocument:
     """Extract normalized text and available metadata for a supported format."""
     ext = extension(name)
+    if ext in {"ppt", "doc", "xls"}:
+        target = {"ppt": "pptx", "doc": "docx", "xls": "xlsx"}[ext]
+        converted = _convert_legacy_office(path, target)
+        if converted is None:
+            raise RuntimeError(
+                f"Cannot read legacy .{ext} file: install LibreOffice (soffice) so it can be converted to .{target}"
+            )
+        try:
+            parser = {"pptx": _pptx_document, "docx": _docx_document, "xlsx": _xlsx_document}[target]
+            result = parser(converted)
+            result.parser = f"{result.parser or target}-converted-{ext}"
+            return result
+        finally:
+            import shutil
+
+            shutil.rmtree(converted.parent, ignore_errors=True)
     if ext == "pdf":
         return _pdf_document(path)
     if ext == "docx":
@@ -322,11 +489,25 @@ def extract_document(path: Path, name: str) -> ExtractedDocument:
         return _csv_document(path)
     if ext in {"html", "htm"}:
         return _html_document(path)
-    if ext in {"png", "jpg", "jpeg", "tif", "tiff"}:
+    if ext in {"png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp", "gif"}:
         return _image_document(path)
     return ExtractedDocument(text=_decode_text_file(path))
 
 
 
+@lru_cache(maxsize=64)
+def _read_document_text_cached(path: str, name: str, mtime_ns: int, size: int) -> str:
+    return extract_document(Path(path), name).text
+
+
 def read_document_text(path: Path, name: str) -> str:
-    return extract_document(path, name).text
+    """Read extracted text, reusing recent parses until the file changes.
+
+    PDF/DOCX extraction (and OCR) is expensive and the document endpoint is
+    called for every folder question scan and inspector open.
+    """
+    try:
+        stat = path.stat()
+    except OSError:
+        return extract_document(path, name).text
+    return _read_document_text_cached(str(path), name, stat.st_mtime_ns, stat.st_size)

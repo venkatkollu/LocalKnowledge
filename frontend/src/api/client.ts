@@ -14,6 +14,15 @@ export function getApiBase(): string {
   return "/api";
 }
 
+function parseJson(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 function headers(extra?: HeadersInit): Headers {
   const headers = new Headers(extra);
   headers.set("Accept", "application/json");
@@ -39,9 +48,9 @@ export async function apiRequest<T>(
       headers: headers(init.headers),
     });
     const text = await response.text();
-    const payload = text ? (JSON.parse(text) as unknown) : null;
+    const payload = parseJson(text);
     if (!response.ok) {
-      const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : null;
+      const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
       throw new ApiError(String(record?.detail ?? `Request failed (${response.status})`), response.status);
     }
     return payload as T;
@@ -64,9 +73,9 @@ export async function uploadRequest<T>(path: string, form: FormData, signal?: Ab
     headers: headers(),
   });
   const text = await response.text();
-  const payload = text ? (JSON.parse(text) as unknown) : null;
+  const payload = parseJson(text);
   if (!response.ok) {
-    const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : null;
+    const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
     throw new ApiError(String(record?.detail ?? `Upload failed (${response.status})`), response.status);
   }
   return payload as T;

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import threading
 from dataclasses import dataclass
 
 from fastapi import Header, HTTPException
@@ -11,6 +12,22 @@ from fastapi import Header, HTTPException
 from .config import SETTINGS
 from .db import db
 from .utils import now_ms
+
+
+# Workspace rows are created once per database; remembering them avoids a write
+# transaction on every authenticated request.
+_KNOWN_WORKSPACES: dict[str, set[str]] = {}
+_KNOWN_LOCK = threading.Lock()
+
+
+def _remember_workspace(database: str, workspace_id: str) -> bool:
+    with _KNOWN_LOCK:
+        return workspace_id in _KNOWN_WORKSPACES.get(database, set())
+
+
+def _mark_workspace(database: str, workspace_id: str) -> None:
+    with _KNOWN_LOCK:
+        _KNOWN_WORKSPACES.setdefault(database, set()).add(workspace_id)
 
 
 @dataclass(frozen=True)
@@ -36,6 +53,9 @@ def principal(
         expected = hmac.new(SETTINGS.auth_secret, f"{workspace_id}:{user_id}".encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(token, expected):
             raise HTTPException(401, "Invalid authentication token")
-    with db() as connection:
-        connection.execute("INSERT OR IGNORE INTO workspaces(id, name, created_at) VALUES (?, ?, ?)", (workspace_id, workspace_id, now_ms()))
+    database = str(SETTINGS.db_path)
+    if not _remember_workspace(database, workspace_id):
+        with db() as connection:
+            connection.execute("INSERT OR IGNORE INTO workspaces(id, name, created_at) VALUES (?, ?, ?)", (workspace_id, workspace_id, now_ms()))
+        _mark_workspace(database, workspace_id)
     return Principal(workspace_id, user_id)

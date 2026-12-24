@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { ThemeProvider } from "next-themes";
 import "./index.css";
+import "./kos.css";
 
 // Lazy load route components for better code splitting
 const KnowledgeOS = lazy(() => import("./pages/KnowledgeOS.tsx"));
@@ -19,6 +20,11 @@ const EvaluationsPage = lazy(() => import("./pages/Evaluations.tsx"));
 const SettingsPage = lazy(() => import("./pages/Settings.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.tsx"));
+const NotesPage = lazy(() => import("./pages/Notes.tsx"));
+const TasksPage = lazy(() => import("./pages/Tasks.tsx"));
+const CalendarPage = lazy(() => import("./pages/Calendar.tsx"));
+const FocusPage = lazy(() => import("./pages/Focus.tsx"));
+const HabitsPage = lazy(() => import("./pages/Habits.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
 // Simple loading fallback for route transitions
@@ -127,7 +133,8 @@ createRoot(document.getElementById("root")!).render(
           <RouteSyncer />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
-              <Route path="/" element={<KnowledgeOS />} />
+              <Route path="/" element={<Navigate to="/notes" replace />} />
+              <Route path="/ask" element={<KnowledgeOS />} />
               <Route path="/documents" element={<DocumentsPage />} />
               <Route path="/graph" element={<GraphPage />} />
               <Route path="/collections" element={<CollectionsPage />} />
@@ -144,11 +151,16 @@ createRoot(document.getElementById("root")!).render(
                 element={<AuthPage />}
               />
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/notes" element={<NotesPage />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/calendar" element={<CalendarPage />} />
+              <Route path="/focus" element={<FocusPage />} />
+              <Route path="/habits" element={<HabitsPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>        </BrowserRouter>
       </ThemeProvider>
-      <Toaster />
+      <Toaster position="bottom-left" closeButton={false} />
     </RootErrorBoundary>
   </StrictMode>,
 );

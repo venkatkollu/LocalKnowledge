@@ -1,15 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 
+import { fetchFolders } from "@/api/folders";
 import { askKnowledgeStream } from "@/api/knowledge";
-import type { ChatResponse, RetrievalMode } from "@/api/types";
+import type { ChatResponse, Folder, RetrievalMode } from "@/api/types";
 import { Answer } from "@/components/Answer";
-import { GraphLines } from "@/components/GraphLines";
 import { MarkdownAnswer } from "@/components/answer/MarkdownAnswer";
 import { useChatSessions } from "@/hooks/use-chat-sessions";
+import { groupSessionsByDate } from "@/lib/chat-sessions";
 import { createSessionId, type ChatTurn } from "@/lib/chat-sessions";
+import { readStoredScope, storeScope } from "@/lib/events";
 import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
-import { ArrowUp, Loader2 } from "lucide-react";
+import {
+  ArrowUp,
+  Check,
+  FolderOpen,
+  History,
+  Loader2,
+  Paperclip,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 
 const SUGGESTIONS = [
   "Summarize the documents in this workspace",
@@ -17,10 +30,11 @@ const SUGGESTIONS = [
   "Compare the methods described in the papers",
 ];
 
-const PHASE_LABEL = {
-  searching: "Searching your documents",
-  writing: "Writing the answer",
-} as const;
+const FOLDER_SUGGESTIONS = [
+  "Batch all questions from every year, plus recurring and most important topics.",
+  "Give an overview of what these documents are about",
+  "What are the most recurring and important topics?",
+];
 
 const RETRIEVAL_MODES: { value: RetrievalMode; label: string; hint: string }[] = [
   { value: "auto", label: "Auto", hint: "Hybrid search, fused with the entity graph when entities match" },
@@ -33,58 +47,118 @@ const MODE_STORAGE_KEY = "knowledgeos.retrievalMode";
 function loadRetrievalMode(): RetrievalMode {
   if (typeof window === "undefined") return "auto";
   const stored = window.localStorage.getItem(MODE_STORAGE_KEY);
-  return RETRIEVAL_MODES.some((mode) => mode.value === stored) ? (stored as RetrievalMode) : "auto";
+  return RETRIEVAL_MODES.some((mode) => mode.value === stored)
+    ? (stored as RetrievalMode)
+    : "auto";
 }
 
-function EmptyState({ onPick }: { onPick: (question: string) => void }) {
-  return (
-    <div className="relative flex min-h-[58vh] flex-col items-center justify-center px-2 py-10 text-center">
-      <GraphLines className="pointer-events-none absolute inset-x-0 top-8 mx-auto h-28 w-full max-w-sm opacity-70" />
-      <div className="kos-rise relative max-w-lg">
-        <p className="text-[10.5px] font-medium tracking-[0.2em] text-muted-foreground uppercase">
-          Local · private · grounded
-        </p>
-        <h1 className="mt-3 text-[26px] leading-tight font-semibold tracking-tight sm:text-[30px]">
-          Ask your documents anything
-        </h1>
-        <p className="mx-auto mt-2.5 max-w-md text-[13.5px] leading-6 text-muted-foreground">
-          Every answer is built only from your indexed files, with the exact
-          passages attached.
-        </p>
-        <div className="mt-7 flex flex-wrap justify-center gap-2">
-          {SUGGESTIONS.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              onClick={() => onPick(suggestion)}
-              className="rounded-full border border-border bg-card px-3.5 py-1.5 text-[12px] text-muted-foreground transition-colors duration-[var(--dur-quick)] hover:border-foreground/20 hover:bg-accent hover:text-accent-foreground"
-            >
-              {suggestion}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function Chat() {
-  const { activeSession, saveSession } = useChatSessions();
+export function Chat({ onClose }: { onClose: () => void }) {
+  const { activeSession, sessions, activeId, startNewChat, openSession, saveSession, deleteSession } =
+    useChatSessions();
   const { preferences } = usePreferences();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
 
-  // The page remounts per conversation (see KnowledgeOS), so the stored turns
-  // can seed local state directly without a syncing effect.
-  const [turns, setTurns] = useState<ChatTurn[]>(
-    () => activeSession?.turns ?? [],
-  );
+  // The panel remounts per conversation (see AppShell), so stored turns seed
+  // local state directly without a syncing effect.
+  const [turns, setTurns] = useState<ChatTurn[]>(() => activeSession?.turns ?? []);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [streaming, setStreaming] = useState("");
-  const [phase, setPhase] = useState<keyof typeof PHASE_LABEL>("searching");
-  const [candidates, setCandidates] = useState<number | null>(null);
-  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [retrievalMode, setRetrievalModeState] = useState<RetrievalMode>(loadRetrievalMode);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [foldersLoaded, setFoldersLoaded] = useState(false);
+  const [folderId, setFolderIdState] = useState<string>(
+    () => params.get("folder") || readStoredScope(),
+  );
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
+
+  const setFolderId = useCallback((id: string) => {
+    setFolderIdState(id);
+    storeScope(id);
+    setScopeOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    void fetchFolders(controller.signal)
+      .then((items) => {
+        if (active) setFolders(items);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setFoldersLoaded(true);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const requested = params.get("folder") ?? "";
+    if (requested) setFolderId(requested);
+  }, [params, setFolderId]);
+
+  useEffect(() => {
+    if (foldersLoaded && folderId && !folders.some((folder) => folder.id === folderId)) {
+      setFolderId("");
+    }
+  }, [foldersLoaded, folders, folderId, setFolderId]);
+
+  useEffect(() => {
+    const onScope = (event: Event) => {
+      const detail = (event as CustomEvent<{ folderId?: string }>).detail;
+      const next = detail?.folderId ?? "";
+      setFolderIdState(next);
+      storeScope(next);
+      setScopeOpen(false);
+    };
+    const onAsk = (event: Event) => {
+      const question = (event as CustomEvent<{ question?: string }>).detail?.question ?? "";
+      if (!question) return;
+      setInput(question);
+      window.requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    };
+    window.addEventListener("kos:chat-scope", onScope);
+    window.addEventListener("kos:ask", onAsk);
+    return () => {
+      window.removeEventListener("kos:chat-scope", onScope);
+      window.removeEventListener("kos:ask", onAsk);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (!target.closest(".scope-wrap")) setScopeOpen(false);
+      if (!target.closest("[data-chat-history]")) setHistoryOpen(false);
+      if (!target.closest(".attach-wrap")) setModeOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setScopeOpen(false);
+        setHistoryOpen(false);
+        setModeOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  const activeFolder = folders.find((folder) => folder.id === folderId);
+  const totalDocs = folders.reduce((sum, folder) => sum + folder.documents, 0);
 
   const setRetrievalMode = useCallback((mode: RetrievalMode) => {
     setRetrievalModeState(mode);
@@ -93,12 +167,22 @@ export function Chat() {
     } catch {
       // Storage may be unavailable in private mode; the choice still applies.
     }
+    setModeOpen(false);
   }, []);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const turnsRef = useRef<ChatTurn[]>([]);
+  const streamingRef = useRef("");
+  const streamFrameRef = useRef<number | null>(null);
+
+  const cancelStreamFrame = useCallback(() => {
+    if (streamFrameRef.current !== null) {
+      cancelAnimationFrame(streamFrameRef.current);
+      streamFrameRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     turnsRef.current = turns;
@@ -106,7 +190,13 @@ export function Chat() {
 
   // Leaving a conversation abandons its in-flight request so a stale answer
   // can never land in another thread.
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      if (streamFrameRef.current !== null) cancelAnimationFrame(streamFrameRef.current);
+    },
+    [],
+  );
 
   // Keep the newest turn in view without fighting a reader who scrolled up.
   useEffect(() => {
@@ -115,8 +205,7 @@ export function Chat() {
     const frame = requestAnimationFrame(() => {
       node.scrollTo({
         top: node.scrollHeight,
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
-          .matches
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? "auto"
           : "smooth",
       });
@@ -131,16 +220,6 @@ export function Chat() {
     if (distance < 220) node.scrollTop = node.scrollHeight;
   }, [streaming]);
 
-  useEffect(() => {
-    if (!pending) return;
-    const startedAt = Date.now();
-    const clock = window.setInterval(
-      () => setElapsed((Date.now() - startedAt) / 1000),
-      200,
-    );
-    return () => window.clearInterval(clock);
-  }, [pending]);
-
   const submit = useCallback(
     async (preset?: string) => {
       const question = (preset ?? input).trim();
@@ -149,11 +228,10 @@ export function Chat() {
       setInput("");
       if (inputRef.current) inputRef.current.style.height = "auto";
       setPending(true);
+      cancelStreamFrame();
+      streamingRef.current = "";
       setStreaming("");
       setError(null);
-      setPhase("searching");
-      setCandidates(null);
-      setElapsed(0);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -173,17 +251,23 @@ export function Chat() {
         const response: ChatResponse = await askKnowledgeStream(
           question,
           controller.signal,
-          (token) => setStreaming((current) => current + token),
-          (progress) => {
-            if (progress.phase === "retrieved") {
-              setCandidates(progress.citations ?? 0);
-            } else {
-              setPhase("writing");
+          // Batch token updates to one render per animation frame. Fast models
+          // can send hundreds of tokens per second; re-rendering markdown for
+          // each one made streaming feel sluggish.
+          (token) => {
+            streamingRef.current += token;
+            if (streamFrameRef.current === null) {
+              streamFrameRef.current = requestAnimationFrame(() => {
+                streamFrameRef.current = null;
+                setStreaming(streamingRef.current);
+              });
             }
           },
+          () => undefined,
           preferences.passages,
           history,
           retrievalMode,
+          folderId || undefined,
         );
         const turn: ChatTurn = {
           id: createSessionId(),
@@ -204,20 +288,22 @@ export function Chat() {
           );
         }
       } finally {
+        cancelStreamFrame();
+        streamingRef.current = "";
         if (!controller.signal.aborted) {
           setPending(false);
           setStreaming("");
         }
       }
     },
-    [input, pending, saveSession, preferences.passages, retrievalMode],
+    [input, pending, saveSession, preferences.passages, retrievalMode, folderId, cancelStreamFrame],
   );
 
   const grow = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(event.target.value);
     const element = event.target;
     element.style.height = "auto";
-    element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
+    element.style.height = `${Math.min(element.scrollHeight, 140)}px`;
   };
 
   const keyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -227,145 +313,287 @@ export function Chat() {
     }
   };
 
-  const empty = turns.length === 0 && !pending && !error;
+  const suggestions = activeFolder ? FOLDER_SUGGESTIONS : SUGGESTIONS;
+  const groupedHistory = groupSessionsByDate(sessions);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        ref={scrollRef}
-        className="kos-scroll min-h-0 flex-1 overflow-y-auto"
-      >
-        <div className="mx-auto w-full max-w-3xl px-5 pt-8 pb-8 sm:px-6 sm:pt-10">
-          {empty ? (
-            <EmptyState
-              onPick={(question) => {
-                void submit(question);
-                inputRef.current?.focus();
+    <aside className="chat" id="chatPanel">
+      <div className="chat-head">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="chat-title">Ask Knowledge</div>
+              <div className="chat-sub">Grounded · cited · verified</div>
+            </div>
+            <button
+              type="button"
+              className="icon-btn sm chat-close"
+              title="Close chat"
+              aria-label="Close chat"
+              onClick={onClose}
+            >
+              <X className="ico sm" />
+            </button>
+          </div>
+
+          <div className="scope-wrap">
+            <button
+              type="button"
+              className="scope"
+              onClick={() => {
+                setScopeOpen((value) => !value);
+                setHistoryOpen(false);
               }}
-            />
-          ) : null}
-
-          <div className="space-y-8">
-            {turns.map((turn) => (
-              <div key={turn.id} className="kos-rise space-y-4">
-                <div className="flex justify-end">
-                  <p className="max-w-[85%] rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-[14px] leading-6 text-secondary-foreground">
-                    {turn.question}
-                  </p>
-                </div>
-                <Answer response={turn.response} onOpenSource={() => undefined} />
-              </div>
-            ))}
-
-            {pending ? (
-              <div className="kos-fade space-y-4">
-                <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
-                  <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--term-ok)]" />
-                  <span>{PHASE_LABEL[phase]}</span>
-                  {candidates !== null ? (
-                    <span className="text-muted-foreground/60">
-                      · {candidates} passage{candidates === 1 ? "" : "s"}
-                    </span>
-                  ) : null}
-                  <span className="ml-auto font-mono text-[10.5px] tabular-nums text-muted-foreground/60">
-                    {elapsed.toFixed(1)}s
-                  </span>
-                </div>
-                {streaming ? (
-                  <MarkdownAnswer content={streaming} streaming />
-                ) : null}
-              </div>
-            ) : null}
-
-            {error ? (
-              <div
-                role="alert"
-                className="kos-fade rounded-xl border border-[var(--term-bad)]/35 bg-[var(--term-bad)]/8 px-4 py-3"
+              aria-expanded={scopeOpen}
+              aria-label="Chat scope"
+            >
+              <FolderOpen className="ico sm" />
+              <span className="scope-name">{activeFolder?.name ?? "All folders"}</span>
+              <span className="badge">{activeFolder ? activeFolder.documents : totalDocs}</span>
+              <svg className="ico sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            <div className={cn("scope-menu", scopeOpen && "open")}>
+              <button
+                type="button"
+                className={cn("scope-opt", !activeFolder && "cur")}
+                onClick={() => setFolderId("")}
               >
-                <p className="text-[12.5px] font-medium text-[var(--term-bad)]">
-                  That question did not come back
-                </p>
-                <p className="mt-1 text-[11.5px] leading-5 text-muted-foreground">
-                  {error}
-                </p>
+                <FolderOpen className="ico sm" />
+                <span>All folders</span>
+                <span className="n">{totalDocs}</span>
+              </button>
+              {folders.map((folder) => (
+                <button
+                  key={folder.id}
+                  type="button"
+                  className={cn("scope-opt", folderId === folder.id && "cur")}
+                  onClick={() => setFolderId(folder.id)}
+                >
+                  <FolderOpen className="ico sm" />
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {folder.name}
+                  </span>
+                  <span className="n">{folder.documents}</span>
+                </button>
+              ))}
+              <div className="scope-actions">
                 <button
                   type="button"
-                  onClick={() => setError(null)}
-                  className="mt-2 text-[11.5px] text-foreground/80 underline underline-offset-2 hover:text-foreground"
+                  className="scope-opt"
+                  onClick={() => {
+                    startNewChat();
+                    setScopeOpen(false);
+                    setHistoryOpen(false);
+                  }}
                 >
-                  Dismiss
+                  <Plus className="ico sm" />
+                  <span>New chat</span>
+                </button>
+                <button
+                  type="button"
+                  className="scope-opt"
+                  data-chat-history
+                  onClick={() => {
+                    setScopeOpen(false);
+                    setHistoryOpen((value) => !value);
+                  }}
+                >
+                  <History className="ico sm" />
+                  <span>Chat history</span>
                 </button>
               </div>
-            ) : null}
+            </div>
           </div>
+        </div>
+
+        <div
+          className={cn("chat-history-menu", historyOpen && "open")}
+          data-chat-history
+        >
+          {groupedHistory.length === 0 ? (
+            <p className="palette-empty" style={{ padding: "14px 8px" }}>
+              Conversations collect here as you ask questions.
+            </p>
+          ) : (
+            groupedHistory.map((group) => (
+              <div key={group.label}>
+                <div className="palette-group">{group.label}</div>
+                {group.sessions.map((session) => (
+                  <div
+                    key={session.id}
+                    className={cn("history-row", session.id === activeId && "current")}
+                  >
+                    <button
+                      type="button"
+                      className="history-row"
+                      onClick={() => {
+                        openSession(session.id);
+                        setHistoryOpen(false);
+                      }}
+                      style={{ padding: 0 }}
+                    >
+                      <span className="title">{session.title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="history-del"
+                      aria-label={`Delete conversation: ${session.title}`}
+                      title="Delete conversation"
+                      onClick={() => deleteSession(session.id)}
+                    >
+                      <Trash2 className="ico sm" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ))
+          )}
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-border bg-background/85 px-4 py-3 backdrop-blur">
-        <form
-          className="mx-auto w-full max-w-3xl"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <div className="flex items-end gap-2 rounded-2xl border border-border bg-card px-2.5 py-2 transition-[border-color,box-shadow] duration-[var(--dur-soft)] focus-within:border-ring/50 focus-within:ring-2 focus-within:ring-ring/15">
-            <textarea
-              ref={inputRef}
-              value={input}
-              onChange={grow}
-              onKeyDown={keyDown}
-              disabled={pending}
-              rows={1}
-              placeholder="Ask about your indexed documents…"
-              aria-label="Ask a question"
-              className="max-h-40 min-h-[34px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[14px] leading-6 outline-none placeholder:text-muted-foreground/70 disabled:opacity-60"
-            />
+      <div className="chat-body scroll" ref={scrollRef}>
+        {turns.length === 0 && !pending && !error ? (
+          <div className="chat-empty">
+            <div className="sys">No conversation yet</div>
+            <p className="chat-empty-title">
+              {activeFolder ? `Ask ${activeFolder.name}` : "Ask across your folders…"}
+            </p>
+            <p className="chat-empty-text">
+              {activeFolder
+                ? "Answers use only the documents in this folder. Synthesis questions read every paper in the folder, not just a few passages."
+                : "Answers use only your indexed files, with the exact passages attached."}
+            </p>
+            <div className="chat-suggestions">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  className="suggest-chip"
+                  onClick={() => {
+                    void submit(suggestion);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {turns.map((turn) => (
+          <div key={turn.id} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div className="msg-user">{turn.question}</div>
+            <Answer response={turn.response} onOpenSource={() => undefined} />
+          </div>
+        ))}
+
+        {pending ? (
+          <div className="msg-ai">
+            {streaming ? (
+              <MarkdownAnswer content={streaming} streaming />
+            ) : (
+              <div className="typing" aria-label="Searching your documents">
+                <i />
+                <i />
+                <i />
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {error ? (
+          <div className="msg-ai" role="alert">
+            <p style={{ color: "var(--brand-ink)", fontWeight: 600 }}>
+              That question did not come back
+            </p>
+            <p>{error}</p>
+            <button type="button" className="attach" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <form
+        className="composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="composer-box">
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={grow}
+            onKeyDown={keyDown}
+            disabled={pending}
+            rows={2}
+            placeholder="Ask across your folders…"
+            aria-label="Ask a question"
+          />
+          <div className="composer-foot">
+            <div className="attach-wrap">
+              <button
+                type="button"
+                className="attach"
+                onClick={() => setModeOpen((value) => !value)}
+                aria-expanded={modeOpen}
+                title="Retrieval mode and sources"
+              >
+                <Paperclip className="ico sm" />
+                Attach
+              </button>
+              <div className={cn("attach-menu", modeOpen && "open")}>
+                <div className="palette-group">Retrieval mode</div>
+                {RETRIEVAL_MODES.map((mode) => (
+                  <button
+                    key={mode.value}
+                    type="button"
+                    className={cn("palette-item", retrievalMode === mode.value && "sel")}
+                    title={mode.hint}
+                    onClick={() => setRetrievalMode(mode.value)}
+                  >
+                    <Check
+                      className={cn("ico sm", retrievalMode !== mode.value && "opacity-0")}
+                    />
+                    <span>{mode.label}</span>
+                  </button>
+                ))}
+                <div className="palette-group">Sources</div>
+                <button
+                  type="button"
+                  className="palette-item"
+                  onClick={() => {
+                    setModeOpen(false);
+                    navigate("/documents");
+                  }}
+                >
+                  <FolderOpen className="ico" />
+                  <span>Open documents</span>
+                </button>
+              </div>
+            </div>
+            <span className="gate-note">gate 0.35</span>
             <button
               type="submit"
+              className="send"
               disabled={pending || !input.trim()}
               aria-label="Send question"
-              className={cn(
-                "mb-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground transition-[transform,opacity] duration-[var(--dur-quick)]",
-                "hover:opacity-90 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-35",
-              )}
+              title="Send"
             >
               {pending ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="ico sm animate-spin" />
               ) : (
-                <ArrowUp className="size-4" strokeWidth={2.4} />
+                <ArrowUp className="ico sm" strokeWidth={2.4} />
               )}
             </button>
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label="Retrieval mode">
-            <span className="text-[10px] font-medium tracking-[0.14em] text-muted-foreground/70 uppercase">
-              Retrieval
-            </span>
-            {RETRIEVAL_MODES.map((mode) => (
-              <button
-                key={mode.value}
-                type="button"
-                title={mode.hint}
-                disabled={pending}
-                aria-pressed={retrievalMode === mode.value}
-                onClick={() => setRetrievalMode(mode.value)}
-                className={cn(
-                  "rounded-full border px-2.5 py-1 text-[10.5px] transition-colors duration-[var(--dur-quick)] disabled:opacity-60",
-                  retrievalMode === mode.value
-                    ? "border-foreground/30 bg-accent text-accent-foreground"
-                    : "border-border bg-transparent text-muted-foreground hover:bg-accent/60 hover:text-accent-foreground",
-                )}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
-          <p className="mt-1.5 text-center text-[10.5px] text-muted-foreground/70">
-            Answers are grounded in your documents and always cite their
-            sources. Shift + Enter for a new line.
-          </p>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </aside>
   );
 }

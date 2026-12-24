@@ -16,7 +16,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .api import chat, documents, evaluations, graph, indexes, models, system
+from .api import (
+    chat,
+    documents,
+    evaluations,
+    focus,
+    folders,
+    graph,
+    habits,
+    indexes,
+    models,
+    notes,
+    system,
+    tasks,
+    workspace,
+)
 from .config import APP_VERSION
 from .db import init_db
 from .runtime import EXECUTOR
@@ -42,12 +56,26 @@ app.add_middleware(
         ).split(",")
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
     expose_headers=["*"],
 )
 
-for router_module in (system, models, documents, indexes, evaluations, graph, chat):
+for router_module in (
+    system,
+    models,
+    documents,
+    folders,
+    indexes,
+    evaluations,
+    graph,
+    chat,
+    notes,
+    tasks,
+    focus,
+    habits,
+    workspace,
+):
     app.include_router(router_module.router)
 
 class _SpaStaticFiles(StaticFiles):

@@ -7,10 +7,12 @@ runs without a Rust toolchain.
 """
 from __future__ import annotations
 
+import array
 import json
 import math
 import re
-from typing import Iterable, Sequence
+from functools import lru_cache
+from typing import Any, Iterable, Sequence
 
 try:  # pragma: no cover - exercised by installed/uninstalled environments
     import localrag_core as _core
@@ -23,6 +25,29 @@ _TOKEN_RE = re.compile(r"[a-z0-9_]+")
 def backend() -> str:
     """Name of the active compute backend: ``rust`` or ``python``."""
     return "rust" if _core is not None else "python"
+
+
+def embedding_blob(vector: Sequence[float]) -> bytes:
+    """Pack an embedding as little-endian float32 bytes for fast reuse."""
+    try:
+        import numpy as np
+        return np.asarray(vector, dtype="<f4").tobytes()
+    except Exception:
+        return array.array("f", vector).tobytes()
+
+
+@lru_cache(maxsize=50_000)
+def _parsed_embedding(raw: str) -> tuple[Any, ...] | None:
+    """Decode one embedding JSON string once and reuse it across queries."""
+    if not raw or raw == "[]":
+        return None
+    try:
+        vector = json.loads(raw)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(vector, list):
+        return None
+    return tuple(vector)
 
 
 def _python_cosine_json(query: Sequence[float], embedding_jsons: Sequence[str]) -> list[float]:
@@ -38,15 +63,10 @@ def _python_cosine_json(query: Sequence[float], embedding_jsons: Sequence[str]) 
         if q_norm == 0.0:
             return [0.0] * len(embedding_jsons)
         scores = np.zeros(len(embedding_jsons), dtype=np.float32)
-        buckets: dict[int, tuple[list[int], list[list[float]]]] = {}
+        buckets: dict[int, tuple[list[int], list[tuple[Any, ...]]]] = {}
         for index, raw in enumerate(embedding_jsons):
-            if not raw or raw == "[]":
-                continue
-            try:
-                vector = json.loads(raw)
-            except (TypeError, ValueError, json.JSONDecodeError):
-                continue
-            if not isinstance(vector, list) or len(vector) != len(query):
+            vector = _parsed_embedding(raw)
+            if vector is None or len(vector) != len(query):
                 continue
             buckets.setdefault(len(vector), ([], []))[0].append(index)
             buckets[len(vector)][1].append(vector)
@@ -60,13 +80,10 @@ def _python_cosine_json(query: Sequence[float], embedding_jsons: Sequence[str]) 
             scores[np.asarray(positions, dtype=np.int64)] = bucket_scores
         return scores.tolist()
     # Pure-Python fallback.
-    parsed: list[list[float] | None] = []
+    parsed: list[tuple[Any, ...] | None] = []
     for raw in embedding_jsons:
-        try:
-            vector = json.loads(raw) if raw and raw != "[]" else None
-        except (TypeError, ValueError, json.JSONDecodeError):
-            vector = None
-        if not isinstance(vector, list) or len(vector) != len(query):
+        vector = _parsed_embedding(raw)
+        if vector is not None and len(vector) != len(query):
             vector = None
         parsed.append(vector)
     query_norm = math.sqrt(sum(value * value for value in query)) or 0.0

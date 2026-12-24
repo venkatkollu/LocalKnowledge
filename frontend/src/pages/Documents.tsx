@@ -100,7 +100,7 @@ function DocumentsWorkspace() {
 
   return (
     <>
-      <main className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <header className="shrink-0 border-b border-border px-4 py-3">
           <div className="mx-auto w-full max-w-5xl space-y-3">
             <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
@@ -253,7 +253,7 @@ function DocumentsWorkspace() {
             )}
           </div>
         </div>
-      </main>
+      </div>
 
       <AddSourceDialog
         open={addOpen}

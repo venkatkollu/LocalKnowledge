@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
-/** Standard page header: title, one-line description and right-aligned actions. */
+/** Standard page header for the secondary utility pages. */
 export function PageHeader({
   title,
   description,
@@ -30,12 +30,12 @@ export function PageHeader({
   );
 }
 
-/** Main column of a page, sized to sit beside the navigation rail. */
+/** Main content column for secondary pages inside the shared shell. */
 export function Workspace({ children }: { children: ReactNode }) {
-  return <main className="flex min-w-0 flex-1 flex-col">{children}</main>;
+  return <div className="flex min-w-0 flex-1 flex-col">{children}</div>;
 }
 
-/** Scrollable page body with the faint blueprint grid used across the app. */
+/** Content body for secondary pages; the shell main column owns scrolling. */
 export function PageBody({
   children,
   maxWidth = "max-w-5xl",
@@ -44,7 +44,7 @@ export function PageBody({
   maxWidth?: string;
 }) {
   return (
-    <div className="term-grid min-h-0 flex-1 overflow-y-auto px-4 py-4">
+    <div className="term-grid min-h-0 flex-1 px-4 py-4">
       <div className={cn("mx-auto w-full space-y-3", maxWidth)}>{children}</div>
     </div>
   );

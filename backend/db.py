@@ -1,6 +1,7 @@
 """SQLite connection handling, schema, migrations and secrets-at-rest."""
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import sys
@@ -13,6 +14,7 @@ from typing import Iterator
 from cryptography.fernet import InvalidToken
 
 from .config import SETTINGS, SQLITE_BUSY_TIMEOUT_MS
+from .fastcore import embedding_blob
 from .security import PRIVATE_FILE_MODE, ensure_private_dir, set_private_mode
 from .utils import now_ms
 
@@ -32,13 +34,22 @@ CREATE TABLE IF NOT EXISTS provider_profiles (
   unhealthy_until INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   UNIQUE(workspace_id, name)
 );
+CREATE TABLE IF NOT EXISTS folders (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+  description TEXT, overview TEXT, overview_updated_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(workspace_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_folders_workspace ON folders(workspace_id);
 CREATE TABLE IF NOT EXISTS documents (
   id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, filename TEXT NOT NULL, path TEXT NOT NULL,
   storage_path TEXT NOT NULL, extension TEXT NOT NULL, language TEXT NOT NULL, size_bytes INTEGER NOT NULL,
   content_hash TEXT NOT NULL, status TEXT NOT NULL, updated_at INTEGER NOT NULL, indexed_at INTEGER,
   version INTEGER NOT NULL DEFAULT 0, parser TEXT, chunker TEXT, embedding TEXT, error TEXT,
   progress REAL, stage TEXT, title TEXT, author TEXT, uploaded_at INTEGER, pages INTEGER,
-  total_chunks INTEGER NOT NULL DEFAULT 0,
+  total_chunks INTEGER NOT NULL DEFAULT 0, folder_id TEXT,
+  subject TEXT, semester TEXT, exam_year INTEGER, exam_type TEXT,
+  metadata_json TEXT, metadata_source TEXT,
   deleted_at INTEGER, UNIQUE(workspace_id, content_hash)
 );
 CREATE TABLE IF NOT EXISTS document_versions (
@@ -137,6 +148,93 @@ CREATE TABLE IF NOT EXISTS kg_relations (
 );
 CREATE INDEX IF NOT EXISTS idx_kg_relations_src ON kg_relations(workspace_id, src_id);
 CREATE INDEX IF NOT EXISTS idx_kg_relations_dst ON kg_relations(workspace_id, dst_id);
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]',
+  pinned INTEGER NOT NULL DEFAULT 0, color TEXT NOT NULL DEFAULT 'paper',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_workspace ON notes(workspace_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0, due_date TEXT, priority TEXT NOT NULL DEFAULT 'med',
+  tag TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_workspace_due ON tasks(workspace_id, done, due_date);
+CREATE TABLE IF NOT EXISTS focus_sessions (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, mode TEXT NOT NULL,
+  minutes INTEGER NOT NULL, ended_at INTEGER NOT NULL, day TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_focus_workspace_day ON focus_sessions(workspace_id, day);
+CREATE TABLE IF NOT EXISTS habits (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#E6EEE7', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_habits_workspace ON habits(workspace_id, created_at);
+CREATE TABLE IF NOT EXISTS habit_days (
+  habit_id TEXT NOT NULL, workspace_id TEXT NOT NULL, day TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(habit_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_habit_days_workspace ON habit_days(workspace_id, day);
+CREATE TABLE IF NOT EXISTS data_revisions (
+  name TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO data_revisions(name, revision) VALUES ('retrieval', 0);
+CREATE TRIGGER IF NOT EXISTS trg_rev_chunks_ai AFTER INSERT ON chunks BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_chunks_au AFTER UPDATE ON chunks BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_chunks_ad AFTER DELETE ON chunks BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_documents_ai AFTER INSERT ON documents BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_documents_au AFTER UPDATE ON documents BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_documents_ad AFTER DELETE ON documents BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_index_chunks_ai AFTER INSERT ON index_chunks BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_index_chunks_ad AFTER DELETE ON index_chunks BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_index_emb_ai AFTER INSERT ON index_chunk_embeddings BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_index_emb_au AFTER UPDATE ON index_chunk_embeddings BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_index_emb_ad AFTER DELETE ON index_chunk_embeddings BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_kg_entities_ai AFTER INSERT ON kg_entities BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_kg_entities_au AFTER UPDATE ON kg_entities BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_kg_entities_ad AFTER DELETE ON kg_entities BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_kg_links_ai AFTER INSERT ON kg_chunk_entities BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_kg_links_ad AFTER DELETE ON kg_chunk_entities BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_kg_relations_ai AFTER INSERT ON kg_relations BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
+CREATE TRIGGER IF NOT EXISTS trg_rev_kg_relations_ad AFTER DELETE ON kg_relations BEGIN
+  UPDATE data_revisions SET revision=revision+1 WHERE name='retrieval';
+END;
 """
 
 
@@ -151,6 +249,11 @@ def db() -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(SETTINGS.db_path, timeout=SQLITE_BUSY_TIMEOUT_MS / 1000, check_same_thread=False)
         connection.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
         connection.execute("PRAGMA foreign_keys=ON")
+        # WAL + NORMAL keeps commits durable across app crashes while skipping
+        # the per-commit fsync. Small caches stay in memory for short queries.
+        connection.execute("PRAGMA synchronous=NORMAL")
+        connection.execute("PRAGMA temp_store=MEMORY")
+        connection.execute("PRAGMA cache_size=-16000")
         connection.row_factory = sqlite3.Row
         try:
             yield connection
@@ -265,18 +368,53 @@ def init_db() -> None:
             ("title", "TEXT"),
             ("author", "TEXT"),
             ("uploaded_at", "INTEGER"),
+            ("folder_id", "TEXT"),
+            ("subject", "TEXT"),
+            ("semester", "TEXT"),
+            ("exam_year", "INTEGER"),
+            ("exam_type", "TEXT"),
+            ("metadata_json", "TEXT"),
+            ("metadata_source", "TEXT"),
         ):
             if document_columns and column not in document_columns:
                 connection.execute(f"ALTER TABLE documents ADD COLUMN {column} {ddl}")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(workspace_id, folder_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_workspace ON documents(workspace_id, deleted_at, updated_at DESC)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(workspace_id, document_id, superseded, ordinal)")
         chunk_columns = {row[1] for row in connection.execute("PRAGMA table_info(chunks)").fetchall()}
         for column, ddl in (
             ("chunk_type", "TEXT"),
             ("page_number", "INTEGER"),
             ("start_offset", "INTEGER"),
             ("end_offset", "INTEGER"),
+            ("embedding_blob", "BLOB"),
         ):
             if chunk_columns and column not in chunk_columns:
                 connection.execute(f"ALTER TABLE chunks ADD COLUMN {column} {ddl}")
+        index_emb_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(index_chunk_embeddings)").fetchall()
+        }
+        if index_emb_columns and "embedding_blob" not in index_emb_columns:
+            connection.execute("ALTER TABLE index_chunk_embeddings ADD COLUMN embedding_blob BLOB")
+        # Backfill compact float32 embeddings once so dense scans never parse
+        # large JSON arrays again.
+        for table in ("chunks", "index_chunk_embeddings"):
+            pending = connection.execute(
+                f"SELECT rowid AS rid, embedding_json FROM {table} "
+                "WHERE embedding_blob IS NULL AND embedding_json IS NOT NULL AND embedding_json != '[]'"
+            ).fetchall()
+            updates = []
+            for row in pending:
+                try:
+                    vector = json.loads(row["embedding_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if isinstance(vector, list) and vector:
+                    updates.append((embedding_blob(vector), row["rid"]))
+            if updates:
+                connection.executemany(
+                    f"UPDATE {table} SET embedding_blob=? WHERE rowid=?", updates
+                )
         if document_columns and "total_chunks" not in document_columns:
             connection.execute("ALTER TABLE documents ADD COLUMN total_chunks INTEGER NOT NULL DEFAULT 0")
         connection.execute(

@@ -60,7 +60,7 @@ export async function askKnowledge(question: string, signal?: AbortSignal, retri
   return normaliseChatResponse(value);
 }
 
-export async function askKnowledgeStream(question: string, signal: AbortSignal | undefined, onToken: (text: string) => void, onProgress?: (progress: StreamProgress) => void, topK?: number, history?: ChatHistoryTurn[], retrievalMode?: RetrievalMode): Promise<ChatResponse> {
+export async function askKnowledgeStream(question: string, signal: AbortSignal | undefined, onToken: (text: string) => void, onProgress?: (progress: StreamProgress) => void, topK?: number, history?: ChatHistoryTurn[], retrievalMode?: RetrievalMode, folderId?: string): Promise<ChatResponse> {
   const streamHeaders: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
@@ -73,6 +73,7 @@ export async function askKnowledgeStream(question: string, signal: AbortSignal |
   if (typeof topK === "number" && Number.isFinite(topK)) body.top_k = topK;
   if (history?.length) body.history = history;
   if (retrievalMode) body.retrieval_mode = retrievalMode;
+  if (folderId) body.folder_id = folderId;
   const response = await fetch(`${getApiBase()}/chat/stream`, {
     method: "POST", body: JSON.stringify(body), signal,
     headers: streamHeaders,
@@ -86,12 +87,21 @@ export async function askKnowledgeStream(question: string, signal: AbortSignal |
   let answering = false;
   const parseBlock = (block: string) => {
     let data = "";
-    for (const line of block.split("\n")) {
+    for (const line of block.split(/\r?\n/)) {
       if (line.startsWith("event:")) event = line.slice(6).trim();
       if (line.startsWith("data:")) data += line.slice(5).trim();
     }
-    if (!data) return;
-    const payload = JSON.parse(data) as Record<string, unknown>;
+    if (!data) {
+      event = "message";
+      return;
+    }
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(data) as Record<string, unknown>;
+    } catch {
+      event = "message";
+      return;
+    }
     if (event === "citations") onProgress?.({ phase: "retrieved", citations: Array.isArray(payload.citations) ? payload.citations.length : 0 });
     if (event === "token") {
       if (!answering) { answering = true; onProgress?.({ phase: "answering" }); }
@@ -104,7 +114,7 @@ export async function askKnowledgeStream(question: string, signal: AbortSignal |
   while (true) {
     const chunk = await reader.read();
     buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !chunk.done });
-    const blocks = buffer.split("\n\n");
+    const blocks = buffer.split(/\r?\n\r?\n/);
     buffer = blocks.pop() ?? "";
     for (const block of blocks) parseBlock(block);
     if (chunk.done) break;
@@ -169,6 +179,9 @@ export function normaliseChatResponse(value: Record<string, unknown>): ChatRespo
         modeRequested: parseMode(retrieval.mode_requested),
         graph,
         denseUsed: typeof retrieval.dense_used === "boolean" ? retrieval.dense_used : undefined,
+        synthesis: typeof retrieval.synthesis === "boolean" ? retrieval.synthesis : undefined,
+        folderId: typeof retrieval.folder_id === "string" ? retrieval.folder_id : undefined,
+        folderName: typeof retrieval.folder_name === "string" ? retrieval.folder_name : undefined,
       };
     })() : undefined,
     traceId: typeof value.trace_id === "string" ? value.trace_id : undefined,
