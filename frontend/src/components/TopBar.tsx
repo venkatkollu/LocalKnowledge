@@ -1,4 +1,4 @@
-import { LayoutGrid, Menu, MessageSquare, Search } from "lucide-react";
+import { Menu, MessageSquare, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function TopBar({
@@ -49,22 +49,14 @@ export function TopBar({
 
       <button
         type="button"
-        className="icon-btn"
-        title="Command palette"
-        aria-label="Command palette"
-        onClick={onOpenPalette}
-      >
-        <LayoutGrid className="ico" />
-      </button>
-      <button
-        type="button"
-        className={cn("icon-btn", chatOpen && "active")}
+        className={cn("ask-btn", chatOpen && "active")}
         title="Toggle chat"
         aria-label="Toggle chat"
         aria-pressed={chatOpen}
         onClick={onToggleChat}
       >
         <MessageSquare className="ico" />
+        <span className="ask-label">Ask</span>
       </button>
     </header>
   );

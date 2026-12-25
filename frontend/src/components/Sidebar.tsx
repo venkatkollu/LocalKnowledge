@@ -131,8 +131,12 @@ export function Sidebar({
   const system: NavRow[] = [
     { label: "Activity", to: "/activity", icon: Activity },
     { label: "Storage", to: "/settings?tab=storage", icon: Database },
-    { label: "Settings", to: "/settings?tab=appearance", icon: Settings },
   ];
+  const settingsItem: NavRow = {
+    label: "Settings",
+    to: "/settings?tab=appearance",
+    icon: Settings,
+  };
 
   return (
     <aside className={cn("sidebar scroll", className)}>
@@ -170,6 +174,10 @@ export function Sidebar({
         {system.map((item) => (
           <NavItem key={item.to} item={item} onNavigate={onNavigate} />
         ))}
+      </div>
+
+      <div className="side-pin">
+        <NavItem item={settingsItem} onNavigate={onNavigate} />
       </div>
 
       <div className="side-foot">

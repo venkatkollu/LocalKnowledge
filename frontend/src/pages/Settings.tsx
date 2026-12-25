@@ -165,7 +165,7 @@ function Group({
   return (
     <div
       className={cn(
-        "divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card/70",
+        "divide-y divide-border/60 overflow-hidden rounded-[20px] border border-border bg-card shadow-[0_2px_12px_rgba(96,58,38,0.07)]",
         className,
       )}
     >
@@ -184,7 +184,7 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2.5 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div className="flex flex-col gap-2.5 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0 max-w-[26rem]">
         <p className="text-[12.5px] font-medium leading-5">{label}</p>
         {description ? (
@@ -230,7 +230,7 @@ function Segmented({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5"
+      className="inline-flex rounded-full border border-border bg-muted p-1"
     >
       {options.map((option) => {
         const Icon = option.icon;
@@ -242,9 +242,9 @@ function Segmented({
             onClick={() => onChange(option.value)}
             aria-pressed={active}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11.5px] font-medium transition-colors duration-[var(--dur-quick)]",
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition-all duration-[var(--dur-quick)] active:scale-[0.97]",
               active
-                ? "bg-background text-foreground shadow-sm"
+                ? "set-active"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -364,13 +364,11 @@ function SettingsWorkspace() {
         onClick={() => setSection(item.id)}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex shrink-0 items-center gap-2.5 rounded-lg text-[12px] font-medium transition-colors duration-[var(--dur-quick)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
-          compact ? "px-3 py-1.5" : "w-full px-2.5 py-2 text-left",
+          "flex shrink-0 items-center gap-2.5 rounded-full text-[12px] font-medium transition-all duration-[var(--dur-quick)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+          compact ? "px-3.5 py-2" : "w-full px-3.5 py-2.5 text-left",
           active
-            ? compact
-              ? "bg-accent text-accent-foreground"
-              : "bg-accent text-accent-foreground"
-            : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            ? "set-active font-semibold"
+            : "text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
         <Icon className="size-3.5 shrink-0" />
@@ -383,7 +381,7 @@ function SettingsWorkspace() {
     <Workspace>
       <div className="flex min-h-0 flex-1">
         <aside
-          className="hidden w-56 shrink-0 flex-col border-r border-border/70 bg-sidebar/50 p-3 md:flex lg:w-60"
+          className="hidden w-56 shrink-0 flex-col border-r border-transparent bg-transparent p-3 md:flex lg:w-60"
           aria-label="Settings navigation"
         >
           <p className="px-2.5 pt-2 pb-3 text-[13px] font-semibold tracking-tight">
@@ -424,7 +422,7 @@ function SettingsWorkspace() {
             </div>
 
             <header className="mb-6">
-              <h1 className="text-[19px] font-semibold tracking-tight">
+              <h1 className="font-[family-name:var(--serif)] text-[24px] font-semibold tracking-tight">
                 {activeSection.title}
               </h1>
               <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
