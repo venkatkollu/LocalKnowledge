@@ -1,4 +1,5 @@
 {
+  "author": "venkatkollu",
   "devDependencies": {
     "@shikijs/langs": "^4.6.0",
     "css": "^3.0.0",

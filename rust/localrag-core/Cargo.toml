@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Fast vector and lexical scoring core for Local KnowledgeOS"
 license = "MIT"
+authors = ["Kollu Venkat <146860767+venkatkollu@users.noreply.github.com>"]
 
 [lib]
 name = "localrag_core"

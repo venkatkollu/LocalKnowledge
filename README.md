@@ -406,6 +406,10 @@ The pytest suite fakes the provider and executor call sites so it does not need 
 - Do not commit `.env`, `data/`, SQLite files, generated secrets, or provider keys.
 - Keep `KNOWLEDGEOS_ALLOW_HASH_EMBEDDING_FALLBACK=false` in production.
 
+## Author
+
+Sole author and contributor: [Kollu Venkat](https://github.com/venkatkollu) (`venkatkollu`).
+
 ## License
 
 See the repository for the current license and contribution terms.

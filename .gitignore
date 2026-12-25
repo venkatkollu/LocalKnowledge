@@ -89,7 +89,6 @@ Thumbs.db
 *.swo
 
 # AI coding tool state (local only, never commit)
-/.freebuff/
 /.claude/
 /.codex/
 /.agents/
